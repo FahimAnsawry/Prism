@@ -8,6 +8,24 @@
       content="Prism: one idea broken into many views. Real-time boards for teams and agents."
     />
     <meta name="theme-color" content="#fcfcfd" />
+    <!-- Link previews (Slack, LinkedIn, X, iMessage). %SITE_URL% is the app's address
+         (VITE_CLIENT_URL; see vite.config.ts): previews need absolute URLs. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Prism" />
+    <meta property="og:title" content="Prism: one idea broken into many views" />
+    <meta
+      property="og:description"
+      content="A real-time whiteboard where AI coding agents draw screens, ER diagrams and mind maps with you, then read the board back as code."
+    />
+    <meta property="og:url" content="%SITE_URL%/" />
+    <meta property="og:image" content="%SITE_URL%/social-preview.png" />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="640" />
+    <meta
+      property="og:image:alt"
+      content="Prism. One idea broken into many views: UI, flowchart, database and code."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
     <!-- Share links (/s/…) and invite links (/invite/…) carry a secret in the path: never send
          it to other sites as the Referer. -->
     <meta name="referrer" content="strict-origin-when-cross-origin" />

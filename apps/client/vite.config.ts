@@ -2,15 +2,35 @@ import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
-import { defaultClientConditions, defineConfig } from "vite";
+import { defaultClientConditions, defineConfig, loadEnv, type Plugin } from "vite";
+
+/** Where the app is served when VITE_CLIENT_URL isn't set for the build. */
+const PRODUCTION_URL = "https://prism-ai-app.onrender.com";
+
+/**
+ * Fills `%SITE_URL%` in index.html with the app's address: link previews (og:image) need
+ * absolute URLs.
+ */
+function siteUrl(url: string): Plugin {
+  return {
+    name: "prism:site-url",
+    transformIndexHtml: (html) => html.replaceAll("%SITE_URL%", url),
+  };
+}
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [
     // Must come before react(): generates src/routeTree.gen.ts from src/routes/
     tanstackRouter({ target: "react", autoCodeSplitting: true }),
     react(),
     tailwindcss(),
+    siteUrl(
+      (loadEnv(mode, process.cwd(), "VITE_")["VITE_CLIENT_URL"] || PRODUCTION_URL).replace(
+        /\/+$/,
+        "",
+      ),
+    ),
   ],
   resolve: {
     alias: {
@@ -38,4 +58,4 @@ export default defineConfig({
   preview: {
     port: 4173,
   },
-});
+}));
