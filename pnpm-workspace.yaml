@@ -8,9 +8,23 @@ allowBuilds:
   esbuild: true
   prisma: true
 
-# Security fixes for transitive dependencies (pnpm audit). Both arrive through prisma and
-# better-auth; neither is reachable from Prism's own code (Postgres only, no user data merged),
-# but the patched versions keep the audit clean. Drop an entry once upstream requires the fix.
+# Security fixes for transitive dependencies (pnpm audit --prod). Drop an entry once the package
+# that brings it in requires the fixed version itself.
 overrides:
+  # Through prisma and better-auth; neither is reachable from Prism's own code (Postgres only, no
+  # user data merged), but the patched versions keep the audit clean.
   deepmerge-ts: ">=8.0.0"
   mysql2: ">=3.23.1"
+  # @prisma/config pins effect 3.20.0 exactly, and Prisma stays on 7.10.0 (see CLAUDE.md).
+  effect: "^3.22.1"
+  # Convergence overrides (`name@`): every dependent whose own range already allows the fixed
+  # version gets it, and the rest keep theirs. Express's body parser and query strings (qs);
+  # ajv's fast-uri (Prisma's dev server); TanStack Router's seroval; @modelcontextprotocol/node's
+  # hono and its server. (better-auth's zod is fixed by the apps' own zod ^4.6.7: every zod 4 in
+  # the lockfile is that one.)
+  "body-parser@": 2.4.0
+  "qs@": 6.17.1
+  "fast-uri@": 3.1.9
+  "seroval@": 1.8.2
+  "hono@": 4.13.22
+  "@hono/node-server@": 2.1.11

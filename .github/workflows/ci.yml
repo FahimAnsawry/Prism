@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check, test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      # Plain Postgres: the tests don't need Neon (all migrations run on PostgreSQL 18).
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: prism
+          POSTGRES_PASSWORD: prism
+          POSTGRES_DB: prism_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U prism -d prism_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # The Prisma CLI migrates through DIRECT_URL; the server and browser tests use the same
+      # database through TEST_DATABASE_URL.
+      DIRECT_URL: postgresql://prism:prism@localhost:5432/prism_test
+      TEST_DATABASE_URL: postgresql://prism:prism@localhost:5432/prism_test
+    steps:
+      - uses: actions/checkout@v5
+
+      # The pnpm version comes from packageManager in package.json.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @prism/server db:generate
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm format:check
+
+      - name: Migrate the test database
+        run: pnpm --filter @prism/server db:deploy
+      - run: pnpm test
+
+      - name: Install the browser for the browser test
+        run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+
+      - run: pnpm build
+
+      - name: Keep the browser test's traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7

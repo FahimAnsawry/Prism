@@ -1,0 +1,9 @@
+{
+  // The tests and this package's Vitest config, checked but never built (tsconfig.json builds src).
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "noEmit": true
+  },
+  "include": ["src", "test", "vitest.config.ts"]
+}
