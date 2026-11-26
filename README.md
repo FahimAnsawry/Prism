@@ -14,6 +14,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/FahimAnsawry/Prism/actions/workflows/ci.yml"><img src="https://github.com/FahimAnsawry/Prism/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI: typecheck, lint, tests and build on every push"></a>
   <img src="https://img.shields.io/badge/node-%E2%89%A5%2022.12-3d3b4f?style=flat-square&labelColor=2a2a2a&logo=nodedotjs&logoColor=28e99f" alt="Node 22.12 or newer">
   <img src="https://img.shields.io/badge/pnpm-12-3d3b4f?style=flat-square&labelColor=2a2a2a&logo=pnpm&logoColor=28e99f" alt="pnpm 12">
   <img src="https://img.shields.io/badge/TypeScript-6.0-3d3b4f?style=flat-square&labelColor=2a2a2a&logo=typescript&logoColor=28e99f" alt="TypeScript 6.0">
@@ -56,7 +57,7 @@ Antigravity, Cursor and GitHub Copilot take a JSON config instead. The dashboard
 
 Then ask for a screen, a flow or a schema. It lands on the board you have open, as one step you can undo. On your own server, use `https://<your-server>/mcp`, or `http://localhost:4000/mcp` in development.
 
-The [live demo](https://prism-ai-app.onrender.com) fills in a public demo account on its login form.
+On the [live demo](https://prism-ai-app.onrender.com), **Try as guest** opens a shared account with sample boards, no sign-up needed.
 
 ## What it does
 
@@ -158,7 +159,7 @@ flowchart LR
 The app is meant to be exposed to the public internet with AI agents acting for users, so it has these guards:
 
 <details>
-<summary><b>OAuth 2.1, one access check, rate limits, SSRF protection, prompt-injection hygiene and a locked demo</b></summary>
+<summary><b>OAuth 2.1, one access check, rate limits, SSRF protection, prompt-injection hygiene and a locked guest account</b></summary>
 
 <br>
 
@@ -167,7 +168,7 @@ The app is meant to be exposed to the public internet with AI agents acting for 
 - **Per-user rate limits** for saves, uploads, invites, MCP calls and image downloads, plus a cap on elements per board.
 - **SSRF protection.** Server-side image fetches check the resolved address at connect time, which blocks DNS rebinding. SVG uploads are sanitized.
 - **Prompt-injection hygiene.** Board text reaches agents marked as untrusted content. Public-link guests get no names and no Ask AI prompts.
-- **A locked public demo account.** It can't share, create tokens or change its sign-in, and its agent grants expire after a day.
+- **A locked guest account.** Everyone who tries Prism as a guest shares one public account. It can't share, create tokens or change its sign-in, and its agent grants expire after a day.
 
 </details>
 
@@ -203,7 +204,9 @@ packages/
 docs/
   SETUP.md           env values, scripts, deployment
   database.md        data model design notes
+  spec.md            the original product spec, cited in code comments
   media/             README images
+e2e/                 Playwright browser test
 ```
 
 </details>
@@ -222,6 +225,15 @@ pnpm dev                                         # client :5173, server :4000
 
 The full guide, covering where each env value comes from, every script, how `@prism/shared` resolves and deployment to Render, is in **[docs/SETUP.md](docs/SETUP.md)**.
 
+### Tests
+
+```sh
+pnpm test                                        # Vitest: shared, client and server
+pnpm test:e2e                                    # Playwright: log in, draw, reload
+```
+
+The server tests and the browser test need a Postgres database with the migrations applied: point `TEST_DATABASE_URL` at it (plain Postgres works; Neon isn't needed). Without it the server tests are skipped. CI runs everything on each push and pull request, against a Postgres service.
+
 ## Documentation
 
 <a href="https://prism-ai-app.onrender.com/docs"><img src="docs/media/docs.png" width="100%" alt="The Prism docs: What is Prism, with the board, the AI editor and the code as three connected parts, and a sidebar for getting started, design, collaboration, building and reference."></a>
@@ -229,3 +241,4 @@ The full guide, covering where each env value comes from, every script, how `@pr
 - **[Docs site](https://prism-ai-app.onrender.com/docs):** quickstart, connecting Claude Code and Codex, screens, themes and components, sharing and Ask AI, design to code and exports, and a reference.
 - **[docs/SETUP.md](docs/SETUP.md):** env values, scripts and deployment.
 - **[docs/database.md](docs/database.md):** data model design notes.
+- **[docs/spec.md](docs/spec.md):** the product spec Prism was built from.

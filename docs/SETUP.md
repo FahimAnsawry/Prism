@@ -94,9 +94,11 @@ Verification, welcome, password reset and share-invite emails go through Mailjet
 1. Mailjet → **Account settings** → **REST API** → **API Key Management** → `MAILJET_API_KEY` and `MAILJET_SECRET_KEY`.
 2. Verify a sender address under **Sender domains & addresses** → `EMAIL_FROM`. `EMAIL_FROM_NAME` is the display name (default `Prism`).
 
-### Demo account: `DEMO_*` (server) and `VITE_DEMO_*` (client, optional)
+### Guest account: `DEMO_*` (server) and `VITE_DEMO_*` (client, optional)
 
-A public account whose sign-in the login form fills in. Its password, email, name and photo are locked, it can't share boards or create tokens, and its AI-editor grants expire after a day. Set the same email and password on both sides, then run `pnpm --filter @prism/server seed:demo` (in production: `node dist/scripts/seed-demo.js`). Leave `DEMO_EMAIL` empty for no demo account.
+A public account that every guest shares: **Try as guest** on the landing page and **Continue as guest** on the login and signup pages sign in to it in one click. The code and env vars call it the demo account. Its password, email, name and photo are locked, it can't share boards or create tokens, and its AI-editor grants expire after a day. Set the same email and password on both sides, then run `pnpm --filter @prism/server seed:demo` (in production: `node dist/scripts/seed-demo.js`). Leave all of them empty for no guest account; the guest buttons then don't show.
+
+`DEMO_BOARD_IDS` (server) lists the boards the demo account shows, by id (the `<id>` in `/board/<id>`), comma-separated, in the order the dashboard should list them. They can live in any account, usually your own. `seed:demo` copies them into the demo account, and since visitors can change or delete the copies, the server replaces the demo account's boards and projects with fresh copies once a day, or within the hour once it has no live board left (`apps/server/src/demo-boards.ts`). A source board in a project is copied with its project's theme and components. Leave it empty to keep whatever the demo account has.
 
 ### URLs and port
 
@@ -108,7 +110,7 @@ A public account whose sign-in the login form fills in. Its password, email, nam
 | `VITE_SERVER_URL` | client | `http://localhost:4000` |
 | `VITE_CLIENT_URL` | client | `http://localhost:5173` |
 
-Client variables must start with `VITE_`. They are baked into the static build, so never put secrets in them.
+Client variables must start with `VITE_`. They are baked into the static build, so never put secrets in them. `VITE_CLIENT_URL` gives the link preview (`og:image` in `index.html`) its absolute address; a build without it uses `https://prism-ai-app.onrender.com`.
 
 ## Scripts
 
@@ -123,14 +125,23 @@ Run from the repo root:
 | `pnpm lint:fix`     | Lint and auto-fix                                                 |
 | `pnpm format`       | Format the repo with Prettier                                     |
 | `pnpm format:check` | Check formatting without writing                                  |
+| `pnpm test`         | Run the Vitest tests of every package (see Tests below)           |
+| `pnpm test:e2e`     | Run the Playwright browser test in `e2e/`                         |
 
 Per-package scripts (`pnpm --filter <package> <script>`):
 
-| Package         | Scripts                                                                                                                                                              |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@prism/client` | `dev`, `build` (static output in `apps/client/dist`), `preview`, `typecheck`                                                                                         |
-| `@prism/server` | `dev`, `build` (Prisma generate + `tsc` → `dist`), `start` (`node dist/index.js`), `typecheck`, `db:generate`, `db:validate`, `db:migrate`, `db:deploy`, `db:studio` |
-| `@prism/shared` | `build`, `typecheck`                                                                                                                                                 |
+| Package         | Scripts                                                                                                                                                                                   |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@prism/client` | `dev`, `build` (static output in `apps/client/dist`), `preview`, `typecheck`, `test`                                                                                                      |
+| `@prism/server` | `dev`, `build` (Prisma generate + `tsc` → `dist`), `start` (`node dist/index.js`), `typecheck`, `test`, `db:generate`, `db:validate`, `db:migrate`, `db:deploy`, `db:studio`, `seed:demo` |
+| `@prism/shared` | `build`, `typecheck`, `test`                                                                                                                                                              |
+
+### Tests
+
+- `pnpm test` runs Vitest across `packages/shared`, `apps/client` (jsdom) and `apps/server`. The server tests that need a database (concurrent saves, who can open a board) run only with `TEST_DATABASE_URL` set to a Postgres database with the migrations applied; plain Postgres is enough. Without it they're skipped.
+- `pnpm test:e2e` runs the browser tests: they start the server (:4100) and the client (:5174) themselves against `TEST_DATABASE_URL` and seed a guest account. One test logs in with email and password, makes a board, draws a shape, reloads and checks the shape is still there; the others sign in with the guest buttons. Install its browser once with `pnpm exec playwright install chromium`.
+- To make a local test database: `createdb prism_test`, then `DIRECT_URL=postgresql://…/prism_test pnpm --filter @prism/server db:deploy`.
+- CI (`.github/workflows/ci.yml`) runs install, `db:generate`, typecheck, lint, format:check, the tests against a Postgres service, the browser test and the build on every push and pull request.
 
 ## How the shared package resolves
 
@@ -166,7 +177,7 @@ A free instance would sleep when idle, dropping open boards' sockets and AI edit
 3. Fill in the static site's `VITE_SERVER_URL` with the server URL (and `VITE_DEMO_*` to match `DEMO_*`, or leave all of them empty).
 4. If Render had to add a suffix to a service name (the name was taken), its URL differs: fix the URLs above under each service's **Environment** and redeploy. A `VITE_` change needs a new build of the static site.
 5. Add the production URLs to the OAuth apps: Google's authorized JavaScript origin `CLIENT_URL` and redirect URI `<SERVER_URL>/api/auth/callback/google`; a separate GitHub OAuth app with callback `<SERVER_URL>/api/auth/callback/github`.
-6. Optional demo account: run `node apps/server/dist/scripts/seed-demo.js` once from the server's **Shell** tab.
+6. Optional demo account: set `DEMO_BOARD_IDS` to the boards it should show, then run `node apps/server/dist/scripts/seed-demo.js` once from the server's **Shell** tab. The server restores those boards every day by itself.
 
 AI editors connect with `claude mcp add --transport http prism <SERVER_URL>/mcp`.
 
