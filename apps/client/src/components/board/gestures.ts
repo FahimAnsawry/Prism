@@ -1,11 +1,12 @@
-// The tool state machine (tools.md §2): on pointer down the active tool starts a gesture, which
-// takes the following moves and the release. Each gesture works from the board as it was when it
-// started, shows its progress with "preview" (no history) and ends with one "commit", so a whole
-// drag or stroke is a single undo step.
+// The tool state machine (docs/spec.md §2): on pointer down the active tool starts a gesture,
+// which takes the following moves and the release. Each gesture works from the board as it was
+// when it started, shows its progress with "preview" (no history) and ends with one "commit", so
+// a whole drag or stroke is a single undo step. Changes saved elsewhere wait until the gesture
+// ends (RemoteHold in remote-ops.ts): its next preview would drop them.
 
 import { type BoardElement, type ElementType, mindDescendants, mindStyle } from "@prism/shared";
 import type { Dispatch } from "react";
-import { type BoardAction, type BoardState, byZ, deleteElements, newElement } from "./board-model";
+import { type BoardAction, type BoardState, byZ, newElement } from "./board-model";
 import {
   angleTo,
   bindingTarget,
@@ -577,10 +578,8 @@ function eraserGesture(ctx: GestureContext, start: Point): Gesture {
     up(p) {
       sweep(p);
       ctx.setOverlay(null);
-      if (erasing.size > 0) {
-        const next = deleteElements(before, erasing);
-        ctx.dispatch({ type: "apply", elements: next, select: [] });
-      }
+      // Deleted from the board as it is now, like the Delete key: one undo step.
+      if (erasing.size > 0) ctx.dispatch({ type: "delete", ids: [...erasing] });
     },
   };
 }

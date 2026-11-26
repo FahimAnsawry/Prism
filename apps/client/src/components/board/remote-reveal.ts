@@ -3,10 +3,11 @@
 // drawing order (parents before the things on them, so section by section down the page), in
 // steps, with the editor's cursor at the newest element and each new element fading in.
 // The batch stays one undo step: the first step is a normal remote change, the others join it.
+// Each step is recorded as saved only when it shows: a save while the rest is still to come
+// (leaving the board, reloading it) must not find those elements missing and delete them.
 
 import type { BoardElement, ElementOp, Peer } from "@prism/shared";
-import { flushSync } from "react-dom";
-import type { BoardAction } from "./board-model";
+import type { RemoteHold } from "./remote-ops";
 import { showCursor } from "./presence-bus";
 
 /** The whole reveal takes about this long however big the screen is (bigger ones go faster). */
@@ -65,38 +66,51 @@ function fadeIn(ids: string[]) {
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
- * Applies `ops` (already recorded as saved) to the board in steps, as `peer` building it.
- * `onStart` gets the elements about to appear, to bring them into view. Returns a function that
- * stops the reveal (what is still to come is dropped; the server has all of it).
+ * Puts `ops` on the board in steps, as `peer` building it. Each step is recorded as saved
+ * (`receive`, which returns what's new to this tab) as it's shown (`show`, which renders it at
+ * once, so the fade can start before the browser paints it in full). A step due while a gesture
+ * runs waits for it to end (`hold`). `onStart` gets the elements about to appear, to bring them
+ * into view, and `onEnd` runs after the last step.
+ *
+ * Returns a function that stops the reveal (what is still to come is dropped: it was never
+ * recorded, and the server has it), or null when the batch went on the board in one go.
  */
 export function revealOps({
   ops,
   peer,
-  dispatch,
+  receive,
+  show,
+  hold,
   onStart,
+  onEnd,
 }: {
   ops: ElementOp[];
   peer: Peer;
-  dispatch: (action: BoardAction) => void;
+  receive: (ops: ElementOp[]) => ElementOp[];
+  show: (ops: ElementOp[], batch?: string) => void;
+  hold?: RemoteHold;
   onStart?: (elements: BoardElement[]) => void;
-}) {
+  onEnd?: () => void;
+}): (() => void) | null {
   const steps = revealSteps(ops);
   if (steps.length <= 1 || reducedMotion()) {
-    dispatch({ type: "remote", ops });
-    return () => {};
+    show(receive(ops));
+    return null;
   }
   onStart?.(created(ops));
 
+  const batch = crypto.randomUUID();
   const step = Math.min(MAX_STEP_MS, Math.max(MIN_STEP_MS, TARGET_MS / steps.length));
   let index = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
 
   const next = () => {
     const chunk = steps[index];
-    if (!chunk) return;
-    const elements = created(chunk);
-    // Rendered now, so the fade can start before the browser paints them in full.
-    flushSync(() => dispatch({ type: "remote", ops: chunk, join: index > 0 }));
+    if (stopped || !chunk) return;
+    const fresh = receive(chunk);
+    show(fresh, batch);
+    const elements = created(fresh);
     fadeIn(elements.map((el) => el.id));
     const last = elements.at(-1);
     if (last) {
@@ -104,8 +118,15 @@ export function revealOps({
       showCursor(peer, at.x, at.y);
     }
     index += 1;
-    if (index < steps.length) timer = setTimeout(next, step);
+    if (index < steps.length) {
+      timer = setTimeout(() => (hold ? hold.run(next) : next()), step);
+    } else {
+      onEnd?.();
+    }
   };
   next();
-  return () => clearTimeout(timer);
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
 }

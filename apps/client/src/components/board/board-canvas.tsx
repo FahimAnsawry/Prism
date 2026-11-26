@@ -17,6 +17,7 @@ import { type Camera, screenToWorld, zoomAt } from "./camera";
 import { type ElementLabel, ElementLabels } from "./element-labels";
 import { ElementShape } from "./element-shape";
 import { PresenceLayer } from "./presence-layer";
+import type { RemoteHold } from "./remote-ops";
 import { SnapGuidesView } from "./snap-guides";
 import { MindBranches, mindToggles, MindToggles, TOGGLE_RADIUS } from "./mind-branches";
 import {
@@ -119,9 +120,12 @@ export function BoardCanvas({
   renamable = false,
   presenceBoardId,
   viewport,
+  hold,
 }: {
   state: BoardState;
   dispatch: Dispatch<BoardAction>;
+  /** Holds changes saved elsewhere while a gesture runs (an editor's; see remote-ops.ts). */
+  hold?: RemoteHold;
   tool: ToolId;
   grid: boolean;
   camera: Camera;
@@ -320,15 +324,22 @@ export function BoardCanvas({
   /** A second finger takes over from the first: its drag, draw or pan stops, as if never started. */
   const cancelGesture = () => {
     const start = gestureStart.current;
+    const running = gesture.current;
     // A gesture that already made a history step (the eraser does) keeps it; the rest was a preview.
-    if (gesture.current && start && start.past === state.past) {
-      dispatch({ type: "preview", elements: start.elements, select: start.selectedIds });
+    if (running && start && start.past === state.past) {
+      dispatch({
+        type: "preview",
+        elements: start.elements,
+        select: start.selectedIds,
+        cancel: true,
+      });
     }
     gesture.current = null;
     gestureStart.current = null;
     pan.current = null;
     setPanning(false);
     setOverlay(null);
+    if (running) hold?.end();
   };
 
   const onPointerDown = (event: PointerEvent<SVGSVGElement>) => {
@@ -362,6 +373,8 @@ export function BoardCanvas({
       event.currentTarget.setPointerCapture(event.pointerId);
       gesture.current = next;
       gestureStart.current = { elements, selectedIds, past: state.past };
+      // The gesture works from `elements` until it ends: changes saved elsewhere wait till then.
+      hold?.start();
     }
   };
 
@@ -439,7 +452,10 @@ export function BoardCanvas({
     }
     const current = gesture.current;
     gesture.current = null;
-    current?.up(toWorld(event), event.nativeEvent);
+    if (!current) return;
+    current.up(toWorld(event), event.nativeEvent);
+    // After the gesture's own commit, so what waited goes on the board after it.
+    hold?.end();
   };
 
   /** What the Select tool's cursor shows over `p`. */
@@ -783,7 +799,7 @@ function SnapHighlight({ el, zoom }: { el: BoardElement | undefined; zoom: numbe
 }
 
 /**
- * True while Space is held down outside a text field: a temporary Hand tool (tools.md §1).
+ * True while Space is held down outside a text field: a temporary Hand tool (docs/spec.md §1).
  * Ignored while a dialog is open; resets when the window loses focus.
  */
 function useHeldSpace() {

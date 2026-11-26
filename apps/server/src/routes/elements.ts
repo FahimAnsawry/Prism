@@ -11,14 +11,17 @@ import {
 import express, { Router } from "express";
 import { Prisma } from "../db/generated/client.js";
 import { prisma } from "../db/client.js";
-import { badRequest, HttpError, parseBody } from "../errors.js";
+import { badRequest, HttpError, notFound, parseBody } from "../errors.js";
 import { LIMITS, limitPerUser } from "../rate-limit.js";
 import { broadcastOps } from "../realtime.js";
 import { requireUser } from "../session.js";
-import { boardFor } from "./board-access.js";
+import { BOARD_NOT_FOUND, boardFor } from "./board-access.js";
+import { currentReply, forgetReply, rememberReply } from "./reply-cache.js";
 
 type ElementRow = Prisma.ElementGetPayload<object>;
 type Props = Record<string, unknown>;
+/** The client a save writes through: its transaction's. */
+type Db = Prisma.TransactionClient;
 
 const COLUMNS = new Set<string>(ELEMENT_COLUMNS);
 
@@ -90,6 +93,7 @@ function createData(boardId: string, op: CreateOp): Prisma.ElementCreateManyInpu
  * updates of an element with one op in the batch (batched by updateStatements).
  */
 function writeFor(
+  db: Db,
   boardId: string,
   op: ElementOp,
   existing: Existing | undefined,
@@ -103,7 +107,7 @@ function writeFor(
       // An undo can bring back a deleted element under its old id: revive the tombstone.
       if (!existing || op.element.version <= existing.version) return null;
       const { boardId: _board, id: _id, ...data } = createData(boardId, op);
-      return prisma.element.update({ where, data });
+      return db.element.update({ where, data });
     }
 
     case "update": {
@@ -111,7 +115,7 @@ function writeFor(
       const { columns, props } = split(op.changes as ElementChanges as Record<string, unknown>);
       // Nullable columns accept null; `locked` is a plain boolean.
       if (columns["locked"] === null) columns["locked"] = false;
-      return prisma.element.update({
+      return db.element.update({
         where,
         data: {
           ...columns,
@@ -123,7 +127,7 @@ function writeFor(
 
     case "delete": {
       if (!existing || existing.deletedAt || op.version <= existing.version) return null;
-      return prisma.element.update({ where, data: { deletedAt: now, version: op.version } });
+      return db.element.update({ where, data: { deletedAt: now, version: op.version } });
     }
   }
 }
@@ -196,7 +200,7 @@ const utc = (now: Date) => Prisma.sql`(${now.toISOString()}::timestamptz AT TIME
  * is merged in SQL the way mergeProps does: `set` over the stored fields, then `remove` dropped.
  * Each row gets its op's version and `updatedAt`, like an update through Prisma.
  */
-function updateStatements(boardId: string, updates: BatchedUpdate[], now: Date) {
+function updateStatements(db: Db, boardId: string, updates: BatchedUpdate[], now: Date) {
   const groups = new Map<string, BatchedUpdate[]>();
   for (const update of updates) {
     const key = `${Object.keys(update.columns).sort().join(",")};${update.props ? "props" : ""}`;
@@ -241,7 +245,7 @@ function updateStatements(boardId: string, updates: BatchedUpdate[], now: Date) 
             ])})`,
         );
       statements.push(
-        prisma.$executeRaw`UPDATE "element" AS e SET ${set} FROM (VALUES ${Prisma.join(rows)}) AS v(${columns}) WHERE e."boardId" = ${boardId} AND e."id" = v."id"`,
+        db.$executeRaw`UPDATE "element" AS e SET ${set} FROM (VALUES ${Prisma.join(rows)}) AS v(${columns}) WHERE e."boardId" = ${boardId} AND e."id" = v."id"`,
       );
     }
   }
@@ -252,9 +256,9 @@ function updateStatements(boardId: string, updates: BatchedUpdate[], now: Date) 
  * Marks the board and its project (if any) as edited, in one statement, and adds `added` (less
  * than 0 for removed ones) to the board's count of live elements.
  */
-function touchStatement(boardId: string, now: Date, added: number) {
+function touchStatement(db: Db, boardId: string, now: Date, added: number) {
   const editedAt = utc(now);
-  return prisma.$executeRaw`
+  return db.$executeRaw`
     WITH b AS (
       UPDATE "board"
       SET "editedAt" = ${editedAt}, "updatedAt" = ${editedAt},
@@ -267,12 +271,14 @@ function touchStatement(boardId: string, now: Date, added: number) {
 }
 
 /**
- * A batch transaction sends its queries one after another, so its time grows with the number of
- * queries (~50 ms each to Neon). Prisma's default of 5 s fails a save of ~100 elements written one
- * by one (deletes, revived elements, several ops on one element); updates go in a few batched
- * statements (updateStatements).
+ * A save sends its queries one after another, so its time grows with the number of queries
+ * (~50 ms each to Neon), and it may first wait for another save to the same board. Prisma's
+ * default of 5 s fails a save of ~100 elements written one by one (deletes, revived elements,
+ * several ops on one element); updates go in a few batched statements (updateStatements).
  */
 const SAVE_TIMEOUT_MS = 30_000;
+/** How long a save may wait for a database connection before it fails. */
+const SAVE_MAX_WAIT_MS = 10_000;
 
 /** Live elements one board may hold, so one user can't fill the database. */
 export const BOARD_ELEMENTS_MAX = 25_000;
@@ -284,6 +290,11 @@ export const BOARD_ELEMENTS_MAX = 25_000;
  * updates in a few batched statements. Ops on the same element keep their order. The board's
  * elementCount moves with the live elements. Returns the ops that were applied (for broadcasting)
  * and the ids of the stale ones.
+ *
+ * The transaction first locks the board's row, so saves to one board run one after another: each
+ * reads the versions the one before it wrote. Two saves of one element with the same version then
+ * apply one and report the other as stale, a higher version always wins whichever save comes
+ * first, and the same new id created twice is one insert and one stale op, not a key violation.
  */
 export async function applyOps(board: { id: string }, ops: ElementOp[]) {
   const ids = [...new Set(ops.map((op) => (op.op === "create" ? op.element.id : op.id)))];
@@ -297,128 +308,95 @@ export async function applyOps(board: { id: string }, ops: ElementOp[]) {
     opsPerId.set(id, (opsPerId.get(id) ?? 0) + 1);
   }
   const several = ids.filter((id) => opsPerId.get(id)! > 1);
-  const creates = ops.some((op) => op.op === "create");
-  const [rows, propRows, counted] = await Promise.all([
-    prisma.element.findMany({
-      where: { boardId: board.id, id: { in: ids } },
-      select: { id: true, version: true, deletedAt: true },
-    }),
-    several.length > 0
-      ? prisma.element.findMany({
-          where: { boardId: board.id, id: { in: several } },
-          select: { id: true, props: true },
-        })
-      : [],
-    creates
-      ? prisma.board.findUnique({ where: { id: board.id }, select: { elementCount: true } })
-      : null,
-  ]);
-  const storedProps = new Map(propRows.map((row) => [row.id, row.props]));
-  const existing = new Map<string, Existing>(
-    rows.map((row) => [row.id, { ...row, props: storedProps.get(row.id) }]),
-  );
 
-  const now = new Date();
-  // New rows depend on nothing else in the batch, so they're inserted first, in one query.
-  const inserts: Prisma.ElementCreateManyInput[] = [];
-  const updates: BatchedUpdate[] = [];
-  const writes: Prisma.PrismaPromise<unknown>[] = [];
-  const applied: ElementOp[] = [];
-  const stale: string[] = [];
-  // Live elements added less those deleted, for the board's elementCount.
-  let added = 0;
-  for (const op of ops) {
-    const id = op.op === "create" ? op.element.id : op.id;
-    const before = existing.get(id);
-    const update = opsPerId.get(id) === 1 ? batchedUpdateFor(op, before) : null;
-    if (op.op === "create" && !before) {
-      inserts.push(createData(board.id, op));
-    } else if (update) {
-      updates.push(update);
-    } else {
-      const write = writeFor(board.id, op, before, now);
-      if (!write) {
-        stale.push(id);
-        continue;
+  const result = await prisma.$transaction(
+    async (tx) => {
+      const [locked] = await tx.$queryRaw<{ elementCount: number }[]>`
+        SELECT "elementCount" FROM "board" WHERE "id" = ${board.id} FOR UPDATE`;
+      // Deleted after its access was checked.
+      if (!locked) throw notFound(BOARD_NOT_FOUND);
+      // After the lock: rows this save writes are stamped later than any save before it.
+      const now = new Date();
+
+      const rows = await tx.element.findMany({
+        where: { boardId: board.id, id: { in: ids } },
+        select: { id: true, version: true, deletedAt: true },
+      });
+      const propRows =
+        several.length > 0
+          ? await tx.element.findMany({
+              where: { boardId: board.id, id: { in: several } },
+              select: { id: true, props: true },
+            })
+          : [];
+      const storedProps = new Map(propRows.map((row) => [row.id, row.props]));
+      const existing = new Map<string, Existing>(
+        rows.map((row) => [row.id, { ...row, props: storedProps.get(row.id) }]),
+      );
+
+      // New rows depend on nothing else in the batch, so they're inserted first, in one query.
+      const inserts: Prisma.ElementCreateManyInput[] = [];
+      const updates: BatchedUpdate[] = [];
+      const writes: Prisma.PrismaPromise<unknown>[] = [];
+      const applied: ElementOp[] = [];
+      const stale: string[] = [];
+      // Live elements added less those deleted, for the board's elementCount.
+      let added = 0;
+      for (const op of ops) {
+        const id = op.op === "create" ? op.element.id : op.id;
+        const before = existing.get(id);
+        const update = opsPerId.get(id) === 1 ? batchedUpdateFor(op, before) : null;
+        if (op.op === "create" && !before) {
+          inserts.push(createData(board.id, op));
+        } else if (update) {
+          updates.push(update);
+        } else {
+          const write = writeFor(tx, board.id, op, before, now);
+          if (!write) {
+            stale.push(id);
+            continue;
+          }
+          writes.push(write);
+        }
+        applied.push(op);
+        // A create adds a live element unless it rewrote one that was live already; an applied
+        // delete always removes a live one.
+        if (op.op === "create" && (!before || before.deletedAt)) added++;
+        if (op.op === "delete") added--;
+        // Later ops on the same element see this one's result (a second create of a new id is
+        // then a rewrite of the first, not a second insert).
+        const version = op.op === "create" ? op.element.version : op.version;
+        const props =
+          opsPerId.get(id) === 1
+            ? undefined
+            : op.op === "update"
+              ? mergeProps(before?.props, split(op.changes as Record<string, unknown>).props)
+              : op.op === "create"
+                ? createData(board.id, op).props
+                : before?.props;
+        existing.set(id, { id, version, deletedAt: op.op === "delete" ? now : null, props });
       }
-      writes.push(write);
-    }
-    applied.push(op);
-    // A create adds a live element unless it rewrote one that was live already; an applied
-    // delete always removes a live one.
-    if (op.op === "create" && (!before || before.deletedAt)) added++;
-    if (op.op === "delete") added--;
-    if (opsPerId.get(id) === 1) continue;
-    // Later ops on the same element see this one's result.
-    const version = op.op === "create" ? op.element.version : op.version;
-    const props =
-      op.op === "update"
-        ? mergeProps(before?.props, split(op.changes as Record<string, unknown>).props)
-        : op.op === "create"
-          ? createData(board.id, op).props
-          : before?.props;
-    existing.set(id, { id, version, deletedAt: op.op === "delete" ? now : null, props });
-  }
 
-  if (added > 0 && (counted?.elementCount ?? 0) + added > BOARD_ELEMENTS_MAX) {
-    throw new HttpError(
-      413,
-      `A board holds up to ${BOARD_ELEMENTS_MAX.toLocaleString("en")} elements. Delete some, or start a new board.`,
-    );
-  }
+      if (added > 0 && locked.elementCount + added > BOARD_ELEMENTS_MAX) {
+        throw new HttpError(
+          413,
+          `A board holds up to ${BOARD_ELEMENTS_MAX.toLocaleString("en")} elements. Delete some, or start a new board.`,
+        );
+      }
 
-  if (inserts.length > 0 || updates.length > 0 || writes.length > 0) {
-    await prisma.$transaction(
-      [
-        ...(inserts.length > 0 ? [prisma.element.createMany({ data: inserts })] : []),
-        ...updateStatements(board.id, updates, now),
-        ...writes,
-        touchStatement(board.id, now, added),
-      ],
-      { timeout: SAVE_TIMEOUT_MS },
-    );
-    replies.delete(board.id);
-  }
-  return { applied, stale };
-}
-
-/**
- * Each board's last element reply (its JSON), with the board's `editedAt` it was read at. Every
- * element write goes through applyOps, which moves `editedAt` in the same transaction, so a reply
- * is reused only while the board's `editedAt` still matches. That holds across server processes
- * too; this process also drops a board's reply as soon as it writes. A big board takes ~0.5 s to
- * read from the database (2 MB of rows), and about nothing from here.
- */
-const replies = new Map<string, { editedAt: number; body: string }>();
-let repliesSize = 0;
-/** Characters of JSON kept in all; the boards opened longest ago go first. */
-const REPLIES_MAX_SIZE = 64 * 1024 * 1024;
-
-function rememberReply(boardId: string, editedAt: number, body: string) {
-  const old = replies.get(boardId);
-  if (old) repliesSize -= old.body.length;
-  replies.delete(boardId);
-  if (body.length > REPLIES_MAX_SIZE / 4) return;
-  replies.set(boardId, { editedAt, body });
-  repliesSize += body.length;
-  for (const [id, reply] of replies) {
-    if (repliesSize <= REPLIES_MAX_SIZE) break;
-    replies.delete(id);
-    repliesSize -= reply.body.length;
-  }
-}
-
-/** The board's remembered reply if it's still current, moved to the newest place. */
-function currentReply(boardId: string, editedAt: number) {
-  const reply = replies.get(boardId);
-  if (!reply) return null;
-  replies.delete(boardId);
-  if (reply.editedAt !== editedAt) {
-    repliesSize -= reply.body.length;
-    return null;
-  }
-  replies.set(boardId, reply);
-  return reply.body;
+      const wrote = inserts.length > 0 || updates.length > 0 || writes.length > 0;
+      if (wrote) {
+        if (inserts.length > 0) await tx.element.createMany({ data: inserts });
+        for (const statement of updateStatements(tx, board.id, updates, now)) await statement;
+        for (const write of writes) await write;
+        await touchStatement(tx, board.id, now, added);
+      }
+      return { applied, stale, wrote };
+    },
+    { timeout: SAVE_TIMEOUT_MS, maxWait: SAVE_MAX_WAIT_MS },
+  );
+  if (result.wrote) forgetReply(board.id);
+  return { applied: result.applied, stale: result.stale };
 }
 
 /**

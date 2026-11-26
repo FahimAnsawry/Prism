@@ -1,11 +1,4 @@
-import {
-  type BoardElement,
-  type BoardSummary,
-  type ElementOp,
-  type Peer,
-  suggestName,
-  SVG_TYPE,
-} from "@prism/shared";
+import { type BoardElement, type BoardSummary, suggestName, SVG_TYPE } from "@prism/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
@@ -18,6 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   fitSize,
   imageSize,
@@ -41,8 +35,8 @@ import {
   reportCursor,
   reportSelection,
   useBoardRealtime,
-  useBoardSaver,
 } from "@/components/board/board-sync";
+import { useEditorSync } from "@/components/board/editor-sync";
 import { BoardToolbar } from "@/components/board/board-toolbar";
 import { BoardViewer } from "@/components/board/board-viewer";
 import {
@@ -76,7 +70,6 @@ import { EmojiPicker } from "@/components/board/emoji-picker";
 import { ErFocusDialog, ErFocusPanel } from "@/components/board/er-focus-dialog";
 import { ExportMenu } from "@/components/board/export-menu";
 import { inView } from "@/components/board/camera";
-import { revealOps } from "@/components/board/remote-reveal";
 import { IconPicker } from "@/components/board/icon-picker";
 import { googleFontId, loadFont } from "@/components/board/fonts";
 import type { Point } from "@/components/board/geometry";
@@ -254,7 +247,8 @@ function BoardEditor({
   const [grid, setGrid] = useState(true);
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, zoom: 1 });
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [editing, setEditing] = useState<{ id: string; before: BoardElement[] } | null>(null);
+  /** The text being edited (the reducer keeps it, so changes saved elsewhere can rebase it). */
+  const editing = state.editing ?? null;
   const [emoji, setEmoji] = useState<string | null>(null);
   const [icon, setIcon] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -268,11 +262,6 @@ function BoardEditor({
   const size = useElementSize(viewport);
   const pointer = useRef<Point | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const {
-    status: saveStatus,
-    receive,
-    catchUp,
-  } = useBoardSaver(boardId, initial, state.elements, { editedAt: initialEditedAt });
   const updateStyle = useUpdateBoardStyle(boardId);
   const customFonts = board?.customFonts;
   // Memoized with the callbacks below: the editor renders on every pan and zoom frame, and the
@@ -307,37 +296,27 @@ function BoardEditor({
     latest.current = { state, camera, size, editing, viewing, tool, hasTables };
   });
 
-  /** Applies ops saved elsewhere (another tab, an AI editor) as one undo step. */
-  const applyRemote = useCallback(
-    (ops: ElementOp[], staged?: Peer) => {
-      const fresh = receive(ops);
-      if (fresh.length === 0) return;
-      if (staged) {
-        // A whole screen an AI editor drew: shown being built, its cursor at work.
-        reveals.current.add(
-          revealOps({
-            ops: fresh,
-            peer: staged,
-            dispatch,
-            onStart: (created) => {
-              const { camera: cam, size: box } = latest.current;
-              const view = fitCamera(created, box.width, box.height);
-              if (!inView(created, cam, box)) setCamera(view);
-            },
-          }),
-        );
-      } else {
-        dispatch({ type: "remote", ops: fresh });
-      }
-      // Text an AI editor wrote may use fonts this tab hasn't loaded yet.
-      for (const op of fresh) {
-        const el = op.op === "create" ? op.element : op.op === "update" ? op.changes : null;
-        if (el?.font)
-          void loadFont(el.font, typeof el.fontWeight === "number" ? el.fontWeight : 400);
-      }
+  /**
+   * Saving, and ops saved elsewhere (another tab, an AI editor), each batch one undo step: held
+   * while a gesture runs, and a whole screen an AI editor drew is shown being built, its cursor
+   * at work.
+   */
+  const {
+    status: saveStatus,
+    hold,
+    applyRemote,
+    catchUp,
+  } = useEditorSync({
+    boardId,
+    initial,
+    editedAt: initialEditedAt,
+    state,
+    dispatch,
+    onReveal: (created) => {
+      const { camera: cam, size: box } = latest.current;
+      if (!inView(created, cam, box)) setCamera(fitCamera(created, box.width, box.height));
     },
-    [receive],
-  );
+  });
 
   const edits = useQuery(boardEditsQuery(boardId));
   const mergeEdit = useMergeEdit(boardId);
@@ -366,11 +345,8 @@ function BoardEditor({
       reportSelection(boardId, selection.current);
       if (joinedBefore.current) void edits.refetch();
       joinedBefore.current = true;
-      catchUp(boardCatchUpSource(boardId), editedAt).then(
-        (fresh) => {
-          if (fresh.length > 0) dispatch({ type: "remote", ops: fresh });
-        },
-        (error: unknown) => console.warn("[Prism] Couldn't catch up with the board:", error),
+      catchUp(editedAt).catch((error: unknown) =>
+        console.warn("[Prism] Couldn't catch up with the board:", error),
       );
     },
     onEdit: (request) => {
@@ -411,16 +387,6 @@ function BoardEditor({
   const zoomOut = () => zoomStep(-1);
   const zoomReset = () => zoomTo(1);
 
-  // Reveals of an AI editor's big batches in progress, stopped when the board closes.
-  const reveals = useRef(new Set<() => void>());
-  useEffect(() => {
-    const running = reveals.current;
-    return () => {
-      for (const stop of running) stop();
-      running.clear();
-    };
-  }, []);
-
   /** The world point in the middle of the view. */
   const viewCenter = useCallback((): Point => {
     const { camera: cam, size: box } = latest.current;
@@ -436,24 +402,13 @@ function BoardEditor({
   }, []);
 
   const startEditing = useCallback((id: string, before: BoardElement[]) => {
-    setEditing({ id, before });
+    dispatch({ type: "startEdit", id, before });
   }, []);
 
-  // A mind map node just added with Tab / Enter opens for typing (once per request).
-  const [editRequest, setEditRequest] = useState(state.editRequest);
-  if (state.editRequest !== editRequest) {
-    setEditRequest(state.editRequest);
-    if (state.editRequest) {
-      setEditing({ id: state.editRequest.id, before: state.editRequest.before });
-    }
-  }
-
   const finishEditing = useCallback(() => {
-    const current = latest.current.editing;
-    if (!current) return;
+    if (!latest.current.editing) return;
     latest.current.editing = null;
-    setEditing(null);
-    dispatch({ type: "finishEdit", id: current.id, before: current.before });
+    dispatch({ type: "finishEdit" });
   }, []);
 
   const toolDone = useCallback(() => setTool("select"), []);
@@ -529,9 +484,12 @@ function BoardEditor({
       } catch (error) {
         showNotice({ text: apiErrorMessage(error), error: true }, 5_000);
       }
-      if (added.length > 0) dispatch({ type: "add", elements: added, select: true });
+      // An upload finishes at any time: during a drag it waits, or the drag's next step drops it.
+      if (added.length > 0) {
+        hold.run(() => flushSync(() => dispatch({ type: "add", elements: added, select: true })));
+      }
     },
-    [boardId, showNotice],
+    [boardId, showNotice, hold],
   );
 
   // ── Properties panel ─────────────────────────────────────────────────────
@@ -554,9 +512,10 @@ function BoardEditor({
         const kept = applicableChanges(el, changes);
         if (kept) patches[el.id] = kept;
       }
-      dispatch({ type: "patch", patches });
+      // An image fill arrives once its upload is done, maybe in the middle of a drag.
+      hold.run(() => dispatch({ type: "patch", patches }));
     },
-    [selected],
+    [selected, hold],
   );
 
   /** Lines the selection up or spreads it out: one patch, so one undo step. */
@@ -687,7 +646,7 @@ function BoardEditor({
     };
   }, [addFiles, dropPoint]);
 
-  // ── Keyboard (tools.md §1, §4 and §5) ────────────────────────────────────
+  // ── Keyboard (docs/spec.md §1, §4 and §5) ────────────────────────────────────
 
   // Attached once: the handler reads the board from `latest`, so edits don't re-attach it.
   useEffect(() => {
@@ -835,6 +794,7 @@ function BoardEditor({
         <BoardCanvas
           state={state}
           dispatch={viewing ? viewDispatch : dispatch}
+          hold={hold}
           tool={viewing ? viewTool : tool}
           grid={grid}
           camera={camera}

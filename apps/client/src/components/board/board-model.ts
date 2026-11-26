@@ -1,4 +1,4 @@
-// Board elements and the editor reducer. Field names follow tools.md §7 (the schema lives in
+// Board elements and the editor reducer. Field names follow docs/spec.md §7 (the schema lives in
 // @prism/shared); history keeps whole snapshots, one per user action.
 
 import {
@@ -140,21 +140,37 @@ export const topZ = (elements: BoardElement[]) =>
 
 export const byZ = (elements: BoardElement[]) => [...elements].sort((a, b) => a.z - b.z);
 
+/** The text being edited, and the board its edit is committed against (one undo step). */
+export interface Editing {
+  id: string;
+  before: BoardElement[];
+}
+
 export interface BoardState {
   past: BoardElement[][];
   elements: BoardElement[];
   future: BoardElement[][];
   selectedIds: string[];
-  /** A node the reducer just made and wants typed into (Tab / Enter on a mind map). */
-  editRequest?: { id: string; before: BoardElement[] } | undefined;
+  /** The element open in the text editor (also one the reducer just made to be typed into). */
+  editing?: Editing | undefined;
+  /**
+   * Ids this tab's user removed (deleted, erased, undid). Only these may be deleted on the server:
+   * an element that goes missing from the board any other way is left alone there.
+   */
+  removed: ReadonlySet<string>;
+  /** The batch of ops saved elsewhere whose undo step is the last one, which its later parts join. */
+  batch?: string | undefined;
 }
 
 export type LayerMove = "back" | "down" | "up" | "front";
 
 export type BoardAction =
   | { type: "select"; ids: string[] }
-  /** A live step of a gesture (drag, draw, typing): shown, but not yet in history. */
-  | { type: "preview"; elements: BoardElement[]; select?: string[] }
+  /**
+   * A live step of a gesture (drag, draw): shown, but not yet in history. `cancel` puts back the
+   * board the gesture started from, and what it added counts as removed.
+   */
+  | { type: "preview"; elements: BoardElement[]; select?: string[]; cancel?: boolean }
   /** A live change to one element (typing in the text editor). */
   | { type: "previewElement"; element: BoardElement }
   /** Ends a gesture: one history step from `before`, if anything changed. */
@@ -165,15 +181,18 @@ export type BoardAction =
   | { type: "add"; elements: BoardElement[]; select?: boolean }
   /** Changes some fields of some elements. Locked ones only accept `locked` itself. */
   | { type: "patch"; patches: Record<string, Partial<BoardElement>> }
-  /** Ends text editing: drops the element if it's left empty, then commits from `before`. */
-  | { type: "finishEdit"; id: string; before: BoardElement[] }
+  /** Opens the text editor on `id`; its edit is committed against `before`. */
+  | { type: "startEdit"; id: string; before: BoardElement[] }
+  /** Ends text editing: drops the element if it's left empty, then commits the edit. */
+  | { type: "finishEdit" }
   | { type: "delete"; ids: string[] }
   | { type: "layer"; ids: string[]; move: LayerMove }
   /**
-   * Ops saved by another tab or an AI editor: one history step per batch. `join` adds them to the
-   * step the batch's first part started (a batch revealed piece by piece stays one undo step).
+   * Ops saved by another tab or an AI editor: one history step per batch. A `batch` revealed
+   * piece by piece stays one undo step: its later parts join the step its first part made, as
+   * long as nothing else made one since.
    */
-  | { type: "remote"; ops: ElementOp[]; join?: boolean }
+  | { type: "remote"; ops: ElementOp[]; batch?: string }
   /** Adds a mind map node under `from` (or beside it) and asks for it to be typed into. */
   | { type: "mindAdd"; from: string; sibling: boolean }
   /** Folds a mind map branch away, or opens it again. */
@@ -185,8 +204,10 @@ export type BoardAction =
 
 const HISTORY_LIMIT = 100;
 
+const NONE_REMOVED: ReadonlySet<string> = new Set();
+
 export function initialBoardState(elements: BoardElement[]): BoardState {
-  return { past: [], elements, future: [], selectedIds: [] };
+  return { past: [], elements, future: [], selectedIds: [], removed: NONE_REMOVED };
 }
 
 /** Same elements in the same order (every change replaces the element object). */
@@ -201,7 +222,44 @@ function commit(state: BoardState, before: BoardElement[], elements: BoardElemen
     past: [...state.past, before].slice(-HISTORY_LIMIT),
     elements,
     future: [],
+    // A step of this tab's own comes after the remote batch's: the batch's later parts can't join.
+    batch: undefined,
   };
+}
+
+/** `removed` plus the ids in `before` that `after` no longer has. */
+function withRemoved(
+  removed: ReadonlySet<string>,
+  before: BoardElement[],
+  after: BoardElement[],
+): ReadonlySet<string> {
+  if (before === after) return removed;
+  const ids = new Set(after.map((el) => el.id));
+  let next: Set<string> | null = null;
+  for (const el of before) {
+    if (!ids.has(el.id) && !removed.has(el.id)) (next ??= new Set(removed)).add(el.id);
+  }
+  return next ?? removed;
+}
+
+/** `removed` less the ids of `elements`, which are back on the board. */
+function withRestored(removed: ReadonlySet<string>, elements: BoardElement[]): ReadonlySet<string> {
+  if (removed.size === 0) return removed;
+  let next: Set<string> | null = null;
+  for (const el of elements) {
+    if (removed.has(el.id)) (next ??= new Set(removed)).delete(el.id);
+  }
+  return next ?? removed;
+}
+
+/**
+ * `elements` with ops saved elsewhere applied, as the board shows them: text an AI editor wrote
+ * is measured here, like typed text, and arrows follow the shapes they're attached to.
+ */
+export function withRemoteOps(elements: BoardElement[], ops: ElementOp[]) {
+  const touched = new Set(ops.filter((op) => op.op !== "delete").map(opId));
+  const next = applyOps(elements, ops).map((el) => (touched.has(el.id) ? fitTextBox(el) : el));
+  return updateBindings(next);
 }
 
 function keepSelection(state: BoardState): BoardState {
@@ -379,6 +437,10 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
         ...state,
         elements: action.elements,
         selectedIds: action.select ?? state.selectedIds,
+        // A gesture only adds and changes elements; one called off takes back what it added.
+        ...(action.cancel && {
+          removed: withRemoved(state.removed, state.elements, action.elements),
+        }),
       };
 
     case "previewElement": {
@@ -402,6 +464,7 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
       return {
         ...commit(state, state.elements, action.elements),
         selectedIds: action.select ?? state.selectedIds,
+        removed: withRemoved(state.removed, state.elements, action.elements),
       };
 
     case "add": {
@@ -442,13 +505,22 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
       );
     }
 
+    case "startEdit":
+      return { ...state, editing: { id: action.id, before: action.before } };
+
     case "finishEdit": {
-      const el = state.elements.find((e) => e.id === action.id);
+      const edit = state.editing;
+      if (!edit) return state;
+      const el = state.elements.find((e) => e.id === edit.id);
       let elements =
-        el && isEmpty(el) ? state.elements.filter((e) => e.id !== action.id) : state.elements;
+        el && isEmpty(el) ? state.elements.filter((e) => e.id !== edit.id) : state.elements;
       // A mind map node left empty closes the gap it opened.
       if (el?.type === "mindnode" && el.parentId) elements = tidyMindMaps(elements, [el.parentId]);
-      return keepSelection(commit({ ...state, elements }, action.before, elements));
+      return keepSelection({
+        ...commit({ ...state, elements }, edit.before, elements),
+        editing: undefined,
+        removed: withRemoved(state.removed, state.elements, elements),
+      });
     }
 
     case "delete": {
@@ -458,7 +530,10 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
       const parents = state.elements
         .filter((el) => action.ids.includes(el.id) && el.parentId)
         .map((el) => el.parentId ?? "");
-      return keepSelection(commit(state, state.elements, tidyMindMaps(next, parents)));
+      return keepSelection({
+        ...commit(state, state.elements, tidyMindMaps(next, parents)),
+        removed: withRemoved(state.removed, state.elements, next),
+      });
     }
 
     case "mindAdd": {
@@ -476,7 +551,8 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
         ...state,
         elements: tidyMindMaps([...opened, node], [node.id]),
         selectedIds: [node.id],
-        editRequest: { id: node.id, before: state.elements },
+        // Tab or Enter while typing in a node: the nodes typed one after another are one step.
+        editing: { id: node.id, before: state.editing?.before ?? state.elements },
       };
     }
 
@@ -530,13 +606,32 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
 
     case "remote": {
       if (action.ops.length === 0) return state;
-      const touched = new Set(action.ops.filter((op) => op.op !== "delete").map(opId));
-      // Text an AI editor wrote is measured here, like typed text.
-      const next = applyOps(state.elements, action.ops).map((el) =>
-        touched.has(el.id) ? fitTextBox(el) : el,
+      const elements = withRemoteOps(state.elements, action.ops);
+      // An element brought back elsewhere (another tab's undo) is no longer this tab's to delete.
+      const removed = withRestored(
+        state.removed,
+        action.ops.flatMap((op) => (op.op === "create" ? [op.element] : [])),
       );
-      if (action.join) return keepSelection({ ...state, elements: updateBindings(next) });
-      return keepSelection(commit(state, state.elements, updateBindings(next)));
+      // Text being edited: the change goes in history before the edit, which then commits
+      // against the board with the change in it, so undoing the edit doesn't undo the change too.
+      const edit = state.editing;
+      const editing = edit && { ...edit, before: withRemoteOps(edit.before, action.ops) };
+      if (action.batch !== undefined && action.batch === state.batch) {
+        return keepSelection({ ...state, elements, removed, editing });
+      }
+      const before = edit?.before ?? state.elements;
+      if (sameElements(before, elements)) {
+        return keepSelection({ ...state, elements, removed, editing });
+      }
+      return keepSelection({
+        ...state,
+        past: [...state.past, before].slice(-HISTORY_LIMIT),
+        elements,
+        future: [],
+        removed,
+        editing,
+        batch: action.batch,
+      });
     }
 
     case "undo": {
@@ -547,6 +642,9 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
         past: state.past.slice(0, -1),
         elements: previous,
         future: [state.elements, ...state.future],
+        removed: withRestored(withRemoved(state.removed, state.elements, previous), previous),
+        editing: undefined,
+        batch: undefined,
       });
     }
 
@@ -558,6 +656,9 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
         past: [...state.past, state.elements],
         elements: next,
         future: rest,
+        removed: withRestored(withRemoved(state.removed, state.elements, next), next),
+        editing: undefined,
+        batch: undefined,
       });
     }
   }

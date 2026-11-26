@@ -2,6 +2,10 @@
 // editor's elements are compared with what the server last accepted, and the difference goes out
 // as one batch of create / update / delete ops, each carrying the element's next version (the
 // higher one wins). Ops that other tabs and AI editors save arrive over Socket.IO.
+//
+// A save the server refuses in part (another tab or an AI editor saved a newer version of an
+// element first) leaves those changes unsaved: the tab catches up with the newer copies, keeps
+// its own changes to other fields on top of them, and saves again.
 
 import {
   type BoardElement,
@@ -124,11 +128,19 @@ export const boardElementsQuery = (boardId: string) =>
 
 const SAVE_DELAY = 600;
 const RETRY_DELAY = 4_000;
+/** Saves in a row the server may refuse as stale before the tab stops and reports an error. */
+const MAX_STALE_SAVES = 3;
 
-export type SaveStatus = "saved" | "saving" | "unsaved" | "error";
+/**
+ * "error": the save failed and is tried again soon. "conflict": the server kept refusing it as
+ * stale (MAX_STALE_SAVES), so the tab stopped; its next change tries once more.
+ */
+export type SaveStatus = "saved" | "saving" | "unsaved" | "error" | "conflict";
 
 /** Fields that never travel as changes (`updatedBy` is set on every op instead). */
 const IGNORED = new Set(["id", "version", "type", "updatedBy"]);
+
+const NONE_REMOVED: ReadonlySet<string> = new Set();
 
 const opId = (op: ElementOp) => (op.op === "create" ? op.element.id : op.id);
 const opVersion = (op: ElementOp) => (op.op === "create" ? op.element.version : op.version);
@@ -155,10 +167,19 @@ function changesBetween(prev: BoardElement, next: BoardElement) {
 /** Drops undefined fields so the element passes the schema as JSON. */
 const clean = (el: BoardElement) => JSON.parse(JSON.stringify(el)) as BoardElement;
 
-function diff(
+/** Elements a save didn't delete although they're missing from the board, warned about once. */
+const keptMissing = new Set<string>();
+
+/**
+ * The ops that bring the server from `saved` to `current`. Only elements in `removed` (ones the
+ * user removed) are deleted: one missing for any other reason is a bug, and deleting it would
+ * lose someone's work for good.
+ */
+export function diff(
   saved: Map<string, BoardElement>,
   current: BoardElement[],
   versions: Map<string, number>,
+  removed: ReadonlySet<string>,
 ) {
   const ops: ElementOp[] = [];
   const next = (id: string) => (versions.get(id) ?? 0) + 1;
@@ -183,9 +204,34 @@ function diff(
   }
   const ids = new Set(current.map((el) => el.id));
   for (const id of saved.keys()) {
-    if (!ids.has(id)) ops.push({ op: "delete", id, version: next(id) });
+    if (ids.has(id)) continue;
+    if (removed.has(id)) {
+      ops.push({ op: "delete", id, version: next(id) });
+    } else if (!keptMissing.has(id)) {
+      keptMissing.add(id);
+      console.warn("[Prism] Not deleting an element the board lost without a delete:", id);
+    }
   }
   return ops;
+}
+
+/**
+ * The ops the board shows for `fresh` ops just recorded over `previous` (the saved copies before
+ * them). A whole element this tab already had comes as the fields that changed, so what the user
+ * changed here meanwhile, not saved yet, stays on top of it.
+ */
+function asChanges(fresh: ElementOp[], previous: Map<string, BoardElement>): ElementOp[] {
+  return fresh.map((op) => {
+    if (op.op !== "create") return op;
+    const old = previous.get(op.element.id);
+    if (!old) return op;
+    return {
+      op: "update",
+      id: op.element.id,
+      version: op.element.version,
+      changes: { ...changesBetween(old, op.element), updatedBy: op.element.updatedBy },
+    };
+  });
 }
 
 /** Where a board tab catches up from after (re)joining: see useBoardSaver's `catchUp`. */
@@ -199,14 +245,27 @@ export interface CatchUpSource {
 /**
  * Keeps the server in step with `elements`. Returns the save status for the top bar, and
  * `receive` / `catchUp` for ops saved elsewhere: they record those ops as saved and return the
- * ones that are new, for the editor to apply. A read-only board (a viewer, a public link) never
- * saves; it only uses `receive` and `catchUp`. `editedAt` is the board's when `initial` was read.
+ * ones that are new, for the editor to show (`isNew` tells without recording). A read-only board
+ * (a viewer, a public link) never saves; it only uses `receive` and `catchUp`. `editedAt` is the
+ * board's when `initial` was read. `removed` is the ids the user removed (BoardState.removed),
+ * the only ones a save deletes. `onStale` runs when the server refused part of a save as stale:
+ * it should catch up (and show what it gets) before the save is tried again.
  */
 export function useBoardSaver(
   boardId: string,
   initial: BoardElement[],
   elements: BoardElement[],
-  { readOnly = false, editedAt = null }: { readOnly?: boolean; editedAt?: number | null } = {},
+  {
+    readOnly = false,
+    editedAt = null,
+    removed = NONE_REMOVED,
+    onStale,
+  }: {
+    readOnly?: boolean;
+    editedAt?: number | null;
+    removed?: ReadonlySet<string>;
+    onStale?: () => Promise<void>;
+  } = {},
 ) {
   const saved = useRef(new Map(initial.map((el) => [el.id, el])));
   /** The highest version the server has for each id, deleted ones included. */
@@ -214,11 +273,20 @@ export function useBoardSaver(
   /** The board's `editedAt` this tab has every change up to (null: unknown). */
   const syncedAt = useRef(editedAt);
   const latest = useRef(elements);
+  const latestRemoved = useRef(removed);
+  const staleHandler = useRef(onStale);
   const inFlight = useRef<Promise<void> | null>(null);
   const again = useRef(false);
+  /** Saves in a row the server refused (some of) as stale. */
+  const staleSaves = useRef(0);
   /** The elements the server last accepted; anything else on screen is unsaved. */
   const [savedElements, setSavedElements] = useState(initial);
-  const [request, setRequest] = useState<"idle" | "saving" | "error">("idle");
+  const [request, setRequest] = useState<"idle" | "saving" | "error" | "conflict">("idle");
+
+  useEffect(() => {
+    latestRemoved.current = removed;
+    staleHandler.current = onStale;
+  });
 
   const flushRef = useRef<() => Promise<void>>(async () => {});
   const flush = useCallback(async (): Promise<void> => {
@@ -227,7 +295,7 @@ export function useBoardSaver(
       return inFlight.current;
     }
     const snapshot = latest.current;
-    const ops = diff(saved.current, snapshot, versions.current);
+    const ops = diff(saved.current, snapshot, versions.current, latestRemoved.current);
     if (ops.length === 0) {
       setSavedElements(snapshot);
       return;
@@ -235,6 +303,7 @@ export function useBoardSaver(
     setRequest("saving");
     // Set before the request goes out (a board being left saves as it unmounts).
     saving.add(boardId);
+    let retry = false;
     const run = (async () => {
       try {
         const socketId = getSocket().id;
@@ -244,22 +313,35 @@ export function useBoardSaver(
           // So the server doesn't echo this tab's own save back to it.
           headers: socketId ? { [SOCKET_ID_HEADER]: socketId } : undefined,
         });
-        for (const op of ops) {
-          const id = opId(op);
-          versions.current.set(id, Math.max(versions.current.get(id) ?? 0, opVersion(op)));
-        }
-        if (result.stale.length > 0) {
-          console.warn("[Prism] The server had newer versions of", result.stale);
-        }
+        // A stale op lost to a newer version saved elsewhere: it isn't recorded, so its change
+        // stays unsaved and goes out again once this tab has the newer copy.
+        const stale = new Set(result.stale);
         // Only what this save sent: ops that arrived meanwhile stay recorded as saved.
         const sent = new Map(snapshot.map((el) => [el.id, el]));
         for (const op of ops) {
-          const el = sent.get(opId(op));
-          if (el) saved.current.set(el.id, el);
-          else saved.current.delete(opId(op));
+          const id = opId(op);
+          if (stale.has(id)) continue;
+          versions.current.set(id, Math.max(versions.current.get(id) ?? 0, opVersion(op)));
+          const el = sent.get(id);
+          if (el) saved.current.set(id, el);
+          else saved.current.delete(id);
         }
-        setSavedElements(snapshot);
-        setRequest("idle");
+        if (stale.size === 0) {
+          staleSaves.current = 0;
+          setSavedElements(snapshot);
+          setRequest("idle");
+        } else if (++staleSaves.current < MAX_STALE_SAVES) {
+          console.warn("[Prism] The server had newer versions of", result.stale);
+          setRequest("idle");
+          retry = true;
+        } else {
+          console.error(
+            "[Prism] The board keeps changing elsewhere; stopped saving:",
+            result.stale,
+          );
+          staleSaves.current = 0;
+          setRequest("conflict");
+        }
       } catch (error) {
         console.error("[Prism] Couldn't save the board:", error);
         setRequest("error");
@@ -271,6 +353,18 @@ export function useBoardSaver(
     })();
     inFlight.current = run;
     await run;
+    if (retry) {
+      try {
+        await staleHandler.current?.();
+      } catch (error) {
+        console.warn("[Prism] Couldn't fetch the newer versions:", error);
+      }
+      // Once the board shows the newer copies (`latest` follows it after a render): a save
+      // from the board as it was would take their changes back.
+      again.current = false;
+      setTimeout(() => void flushRef.current(), 0);
+      return;
+    }
     if (again.current) {
       again.current = false;
       await flushRef.current();
@@ -295,7 +389,8 @@ export function useBoardSaver(
   useEffect(() => {
     if (readOnly) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (diff(saved.current, latest.current, versions.current).length > 0) {
+      const pending = diff(saved.current, latest.current, versions.current, latestRemoved.current);
+      if (pending.length > 0) {
         void flush();
         event.preventDefault();
       }
@@ -307,15 +402,28 @@ export function useBoardSaver(
     };
   }, [flush, readOnly]);
 
-  /** Records ops saved elsewhere; returns the ones newer than what this tab has. */
-  const receive = useCallback((ops: ElementOp[]) => {
-    const fresh = ops.filter((op) => opVersion(op) > (versions.current.get(opId(op)) ?? 0));
-    if (fresh.length === 0) return fresh;
-    for (const op of fresh) versions.current.set(opId(op), opVersion(op));
-    const next = applyOps([...saved.current.values()], fresh);
-    saved.current = new Map(next.map((el) => [el.id, el]));
-    return fresh;
-  }, []);
+  /** Whether `op` is newer than what this tab has. */
+  const isNew = useCallback(
+    (op: ElementOp) => opVersion(op) > (versions.current.get(opId(op)) ?? 0),
+    [],
+  );
+
+  /**
+   * Records ops saved elsewhere; returns the ones newer than what this tab has, as the board
+   * should show them (asChanges).
+   */
+  const receive = useCallback(
+    (ops: ElementOp[]) => {
+      const fresh = ops.filter(isNew);
+      if (fresh.length === 0) return fresh;
+      const previous = saved.current;
+      for (const op of fresh) versions.current.set(opId(op), opVersion(op));
+      const next = applyOps([...previous.values()], fresh);
+      saved.current = new Map(next.map((el) => [el.id, el]));
+      return asChanges(fresh, previous);
+    },
+    [isNew],
+  );
 
   /**
    * Catches up with all of the server's elements: newer elements come in whole, and elements the
@@ -359,25 +467,35 @@ export function useBoardSaver(
   );
 
   /**
-   * Catches up after (re)joining the board, when ops may have been missed, and returns the new
-   * ones. `joinedAt` is the board's `editedAt` the join answered with: the same as this tab's
-   * means nothing changed. Otherwise only what changed since is fetched, or everything when that
-   * can't be had.
+   * Catches up after (re)joining the board, when ops may have been missed, or after a stale save,
+   * and returns the new ops for the board to show. `joinedAt` is the board's `editedAt` the join
+   * answered with: the same as this tab's means nothing changed. Otherwise only what changed
+   * since is fetched, or everything when that can't be had. What comes back is recorded once
+   * `ready` resolves (an editor's: no gesture running; see RemoteHold), so show it right away.
    */
   const catchUp = useCallback(
-    async (source: CatchUpSource, joinedAt?: number | null): Promise<ElementOp[]> => {
+    async (
+      source: CatchUpSource,
+      joinedAt?: number | null,
+      ready?: () => Promise<void>,
+    ): Promise<ElementOp[]> => {
       const since = syncedAt.current;
       if (since !== null && joinedAt != null && joinedAt === since) return [];
       if (since !== null) {
+        let reply: ElementChangesReply | null = null;
         try {
-          const reply = await source.changes(since);
-          syncedAt.current = reply.editedAt;
-          return applyChanges(reply);
+          reply = await source.changes(since);
         } catch (error) {
           console.warn("[Prism] Couldn't fetch the board's changes; fetching all of it:", error);
         }
+        if (reply) {
+          await ready?.();
+          syncedAt.current = reply.editedAt;
+          return applyChanges(reply);
+        }
       }
       const all = await source.all();
+      await ready?.();
       syncedAt.current = all.editedAt;
       return resync(all.elements);
     },
@@ -385,14 +503,14 @@ export function useBoardSaver(
   );
 
   const status: SaveStatus =
-    request === "error"
-      ? "error"
+    request === "error" || request === "conflict"
+      ? request
       : request === "saving"
         ? "saving"
         : elements === savedElements
           ? "saved"
           : "unsaved";
-  return { status, receive, catchUp };
+  return { status, receive, isNew, catchUp };
 }
 
 export interface RealtimeHandlers {

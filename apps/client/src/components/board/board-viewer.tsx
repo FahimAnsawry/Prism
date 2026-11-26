@@ -1,4 +1,4 @@
-import type { BoardElement, ElementOp, Peer } from "@prism/shared";
+import type { BoardElement } from "@prism/shared";
 import { Eye, Grid2x2, Hand, Maximize, Minus, MousePointer2, Plus } from "lucide-react";
 import {
   type ReactNode,
@@ -18,8 +18,7 @@ import { type Camera, fitCamera, inView } from "./camera";
 import { ErFocusDialog } from "./er-focus-dialog";
 import { ExportMenu } from "./export-menu";
 import { TableSwitcher } from "./er-table-switcher";
-import { loadFont } from "./fonts";
-import { revealOps } from "./remote-reveal";
+import { useRemoteOps } from "./remote-ops";
 import { useSmoothZoom } from "./smooth-zoom";
 import { TableDetails } from "./table-details";
 import type { ToolId } from "./tools";
@@ -78,7 +77,7 @@ export function BoardViewer({
   const [grid, setGrid] = useState(true);
   const viewport = useRef<HTMLElement>(null);
   const size = useElementSize(viewport);
-  const { receive, catchUp } = useBoardSaver(boardId, initial, state.elements, {
+  const { receive, isNew, catchUp } = useBoardSaver(boardId, initial, state.elements, {
     readOnly: true,
     editedAt: initialEditedAt,
   });
@@ -88,58 +87,29 @@ export function BoardViewer({
     ? state.elements.find((el) => el.id === chosenTableId)
     : undefined;
 
-  // Reveals of an AI editor's big batches in progress, stopped when the board closes.
-  const reveals = useRef(new Set<() => void>());
-  useEffect(() => {
-    const running = reveals.current;
-    return () => {
-      for (const stop of running) stop();
-      running.clear();
-    };
-  }, []);
   const view = useRef({ camera, size });
   useEffect(() => {
     view.current = { camera, size };
   });
 
-  const applyRemote = useCallback(
-    (ops: ElementOp[], staged?: Peer) => {
-      const fresh = receive(ops);
-      if (fresh.length === 0) return;
-      if (staged) {
-        reveals.current.add(
-          revealOps({
-            ops: fresh,
-            peer: staged,
-            dispatch: rawDispatch,
-            onStart: (created) => {
-              const { camera: cam, size: box } = view.current;
-              if (!inView(created, cam, box)) setCamera(fitCamera(created, box.width, box.height));
-            },
-          }),
-        );
-      } else {
-        rawDispatch({ type: "remote", ops: fresh });
-      }
-      for (const op of fresh) {
-        const el = op.op === "create" ? op.element : op.op === "update" ? op.changes : null;
-        if (el?.font)
-          void loadFont(el.font, typeof el.fontWeight === "number" ? el.fontWeight : 400);
-      }
+  // Nothing here changes the board, so changes saved elsewhere never wait for a gesture.
+  const { apply: applyRemote, show: showRemote } = useRemoteOps({
+    receive,
+    isNew,
+    dispatch: rawDispatch,
+    onReveal: (created) => {
+      const { camera: cam, size: box } = view.current;
+      if (!inView(created, cam, box)) setCamera(fitCamera(created, box.width, box.height));
     },
-    [receive],
-  );
+  });
 
   useBoardRealtime(
     boardId,
     {
       onOps: applyRemote,
       onJoined: (editedAt) => {
-        catchUp(catchUpSource, editedAt).then(
-          (fresh) => {
-            if (fresh.length > 0) rawDispatch({ type: "remote", ops: fresh });
-          },
-          (error: unknown) => console.warn("[Prism] Couldn't catch up with the board:", error),
+        catchUp(catchUpSource, editedAt).then(showRemote, (error: unknown) =>
+          console.warn("[Prism] Couldn't catch up with the board:", error),
         );
       },
       onRevoked,

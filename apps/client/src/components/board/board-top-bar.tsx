@@ -35,6 +35,7 @@ const SAVE_LABELS: Record<SaveStatus, string> = {
   unsaved: "Saving…",
   saving: "Saving…",
   error: "Couldn't save · retrying",
+  conflict: "Couldn't save · reload the board",
 };
 
 const MODES = [
@@ -193,7 +194,9 @@ export function BoardTopBar({
               role="status"
               className={cn(
                 "ml-3 hidden font-mono text-2xs whitespace-nowrap uppercase lg:block",
-                saveStatus === "error" ? "text-danger" : "text-muted-foreground",
+                saveStatus === "error" || saveStatus === "conflict"
+                  ? "text-danger"
+                  : "text-muted-foreground",
               )}
             >
               {SAVE_LABELS[saveStatus]}
