@@ -49,7 +49,7 @@ const INVITE_GONE = "This invite was cancelled or already used. Ask for a new on
 const person = { select: { id: true, name: true, email: true, image: true } } as const;
 
 /** The demo account is shared by every visitor, so it can't let anyone else in. */
-const DEMO_SHARE_MESSAGE = "The demo account can't share. Sign up for your own to share boards.";
+const DEMO_SHARE_MESSAGE = "Guests can't share boards. Sign up for your own account to share.";
 
 // Every route checks the session itself where it needs one: the public ones must work without.
 export const shareRouter = Router();

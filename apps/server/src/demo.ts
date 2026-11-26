@@ -2,14 +2,15 @@ import { prisma } from "./db/client.js";
 import { HttpError } from "./errors.js";
 
 /**
- * The public demo account (DEMO_EMAIL and DEMO_PASSWORD; see .env.example). Its sign-in is
- * shown to everyone (the login form fills it in), so nothing that would lock other visitors out
- * or change who it looks like is allowed: its password, email, name and photo stay as seeded and
- * it can't be deleted. Boards and projects work as for anyone else. `pnpm seed:demo` creates it.
+ * The public demo account (DEMO_EMAIL and DEMO_PASSWORD; see .env.example), which the web app
+ * calls the guest account: its "as guest" buttons sign in to it, so its sign-in is everyone's.
+ * Nothing that would lock other visitors out or change who it looks like is allowed: its
+ * password, email, name and photo stay as seeded and it can't be deleted. Boards and projects
+ * work as for anyone else. `pnpm seed:demo` creates it.
  */
 export const DEMO_EMAIL = process.env["DEMO_EMAIL"]?.trim().toLowerCase() || undefined;
 
-export const DEMO_LOCKED_MESSAGE = "The demo account can't be changed. Sign up for your own.";
+export const DEMO_LOCKED_MESSAGE = "Guests can't change this account. Sign up for your own.";
 
 export const isDemoEmail = (email: string | null | undefined) =>
   !!DEMO_EMAIL && email?.trim().toLowerCase() === DEMO_EMAIL;

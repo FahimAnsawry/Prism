@@ -14,6 +14,7 @@ import { ctaVariants } from "@/components/cta";
 import { useSplashDone } from "@/components/feedback/splash-state";
 import { resetFlight, updateFlight, usePrismFlight } from "@/components/prism-flight-state";
 import { CENTER_FACET, CORNER_FACETS } from "@/components/prism-shapes";
+import { useGuestSignIn } from "@/lib/guest";
 import {
   EASE_DECELERATE,
   EASE_POP,
@@ -96,27 +97,26 @@ const NOTE_TEXT = "Let teammates\njoin a board\nwith a role.";
 
 /**
  * One run of the hero's entrance, in ms from its start: the note types out, the connector draws
- * down, the prism pops in, then one view at a time its ray draws and its card slides in, and only
- * then does the next ray start. Each step starts from the one before, so changing one number
- * shifts everything after it. The pieces animate with `enter` below. It plays when
- * the hero first shows, and again each time it comes back after leaving the window completely
- * (see useHeroEntrance); below xl only the note types and the view
- * cards reveal on scroll instead.
+ * down, the prism pops in, then the four rays draw together and their cards slide in as they
+ * land. Each step starts from the one before, so changing one number shifts everything after
+ * it. The pieces animate with `enter` below. It plays when the hero first shows, and again each
+ * time it comes back after leaving the window completely (see useHeroEntrance); below xl only
+ * the note types and the view cards reveal on scroll instead.
  *
  * With the prism flight the entrance starts at takeoff (the note types while the dot flies), the
  * connector is timed to arrive as the dot lands (`landMs`), and the rays count from the moment
- * the prism's last facet is placed, so the whole intro ends about 5s after the page shows.
+ * the prism's last facet is placed, so the whole intro ends about 2s after the page shows.
  * Without it the rays follow the prism, 0.2s later.
  */
 function makeTimeline(landMs: number, byFlight: boolean) {
   const typeStart = 250;
-  const typeSpeed = 26; // per character
+  const typeSpeed = 18; // per character
   const bylineIn = typeStart + NOTE_TEXT.length * typeSpeed + 100;
   const connectorDraw = 300;
   const connectorIn = Math.max(bylineIn + 60, landMs - connectorDraw);
   const prismIn = connectorIn + connectorDraw;
   const raysIn = byFlight ? 0 : prismIn + 200;
-  const rayStart = (i: number) => raysIn + i * (RAY_DRAW + CARD_SLIDE);
+  const rayStart = (_i: number) => raysIn;
   /** When ray `i` lands: its end dot and its card start here. */
   const rayEnd = (i: number) => rayStart(i) + RAY_DRAW;
   return { typeStart, typeSpeed, bylineIn, connectorIn, connectorDraw, prismIn, rayStart, rayEnd };
@@ -598,6 +598,8 @@ function ViewsBoard({
 }
 
 export function Hero() {
+  // One click into the shared guest account, its sample boards on the dashboard.
+  const guest = useGuestSignIn();
   // The entrance waits for the startup loader to lift and for the hero to be on screen; until
   // then it holds on its first frame. It plays again only after the
   // whole hero has left the window and come back.
@@ -684,18 +686,44 @@ export function Hero() {
             one live board, and every view turns into code.
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-4 xl:justify-start">
-            <Link to="/signup" className={ctaVariants({ variant: "primary", size: "lg" })}>
+            {guest.available && (
+              <button
+                type="button"
+                onClick={() => void guest.start()}
+                disabled={guest.pending}
+                aria-busy={guest.pending}
+                className={ctaVariants({ variant: "primary", size: "lg" })}
+              >
+                {guest.pending ? "Signing in…" : "Try as guest"}
+                <ArrowRight aria-hidden="true" />
+              </button>
+            )}
+            <Link
+              to="/signup"
+              className={ctaVariants({
+                variant: guest.available ? "secondary" : "primary",
+                size: "lg",
+              })}
+            >
               Start a board
-              <ArrowRight aria-hidden="true" />
+              {!guest.available && <ArrowRight aria-hidden="true" />}
             </Link>
             <Link
               to="/"
               hash="how-it-works"
-              className={ctaVariants({ variant: "secondary", size: "lg" })}
+              className={ctaVariants({
+                variant: guest.available ? "outline" : "secondary",
+                size: "lg",
+              })}
             >
               See it work
             </Link>
           </div>
+          {guest.error && (
+            <p role="alert" className="mt-4 max-w-135 text-sm leading-normal text-ink">
+              {guest.error}
+            </p>
+          )}
           <p className="mt-6 font-hand text-2xl leading-[1.1] text-foreground">
             <span aria-hidden="true">↑ </span>no install, just share a link
           </p>

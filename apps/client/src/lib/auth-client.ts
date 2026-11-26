@@ -30,6 +30,14 @@ export function appUrl(path: string) {
 const ALREADY_EXISTS =
   "An account with this email already exists. Log in, or continue with Google or GitHub if you signed up that way.";
 
+/**
+ * The sign-in worked but the browser didn't keep its cookie. While the app and the API are on
+ * different sites, the session cookie counts as a third-party cookie, which Safari (and browsers
+ * set to block those) refuse.
+ */
+export const COOKIES_BLOCKED =
+  "Your browser blocked Prism's sign-in cookie, so you're still signed out. Allow cookies for this site (in Safari, turn off Prevent Cross-Site Tracking), or try another browser.";
+
 // Better Auth error codes (API errors and the OAuth `?error=` param) mapped to messages users can act on.
 const AUTH_ERROR_MESSAGES: Record<string, string> = {
   INVALID_EMAIL_OR_PASSWORD:
@@ -48,6 +56,8 @@ const AUTH_ERROR_MESSAGES: Record<string, string> = {
   email_not_verified: "Verify your email with the provider first, then try again.",
   access_denied: "Sign-in was cancelled.",
   INVALID_TOKEN: "This reset link is invalid or has expired. Please request a new one.",
+  // Set by requireSession, not Better Auth: back from Google or GitHub, still signed out.
+  cookies_blocked: COOKIES_BLOCKED,
 };
 
 export function authErrorMessage(code: string | undefined) {
@@ -100,6 +110,43 @@ authClient.$store.listen("$sessionSignal", () => {
   lastSession = null;
 });
 
+/**
+ * After a sign-in the server accepted: whether this tab is now signed in. It isn't when the
+ * browser refused the session cookie (see COOKIES_BLOCKED). When the server can't be asked,
+ * it's assumed to be: the next page's own check reports that.
+ */
+export async function signInKept() {
+  try {
+    return Boolean(await checkSession());
+  } catch {
+    return true;
+  }
+}
+
+const SOCIAL_SIGN_IN = "prism:social-sign-in";
+/** How long after leaving for Google or GitHub a return still counts as coming back from it. */
+const SOCIAL_SIGN_IN_MS = 10 * 60_000;
+
+/** Notes that this tab is leaving for a Google or GitHub sign-in (see takeSocialSignIn). */
+export function noteSocialSignIn() {
+  try {
+    sessionStorage.setItem(SOCIAL_SIGN_IN, String(Date.now()));
+  } catch {
+    // Storage blocked: a refused cookie then just leads back to the login page, without a reason.
+  }
+}
+
+/** Whether this tab just came back from a Google or GitHub sign-in. Forgets it either way. */
+function takeSocialSignIn() {
+  try {
+    const at = Number(sessionStorage.getItem(SOCIAL_SIGN_IN));
+    sessionStorage.removeItem(SOCIAL_SIGN_IN);
+    return at > 0 && Date.now() - at < SOCIAL_SIGN_IN_MS;
+  } catch {
+    return false;
+  }
+}
+
 /** A sign-out still on its way to the server. */
 let signingOut: Promise<void> | null = null;
 
@@ -137,7 +184,13 @@ export async function requireSession() {
   } else {
     data = await checkSession();
   }
-  if (!data) throw redirect({ to: "/login" });
+  // Back from Google or GitHub and still signed out: the browser refused the session cookie.
+  const fromSocial = takeSocialSignIn();
+  if (!data) {
+    throw redirect(
+      fromSocial ? { to: "/login", search: { error: "cookies_blocked" } } : { to: "/login" },
+    );
+  }
   return data;
 }
 

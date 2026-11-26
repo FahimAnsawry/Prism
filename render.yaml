@@ -81,7 +81,10 @@ services:
       - key: DEMO_PASSWORD
         sync: false
       - key: DEMO_NAME
-        value: Demo User
+        value: Guest
+      # Comma-separated ids of the boards the demo account shows (copied in, restored daily)
+      - key: DEMO_BOARD_IDS
+        sync: false
 
   - type: web
     name: prism-ai-app
@@ -131,7 +134,11 @@ services:
       # Baked into the build: the server's public URL (same as its SERVER_URL)
       - key: VITE_SERVER_URL
         sync: false
-      # Must match the server's DEMO_EMAIL / DEMO_PASSWORD; leave empty for no demo account
+      # This app's public URL (same as the server's CLIENT_URL), for link previews (og:image).
+      # Without it the build uses https://prism-ai-app.onrender.com.
+      - key: VITE_CLIENT_URL
+        sync: false
+      # Must match the server's DEMO_EMAIL / DEMO_PASSWORD; leave empty for no guest buttons
       - key: VITE_DEMO_EMAIL
         sync: false
       - key: VITE_DEMO_PASSWORD

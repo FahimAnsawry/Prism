@@ -1,6 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { UserRound } from "lucide-react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { appUrl, authClient, runAuthAction } from "@/lib/auth-client";
+import { appUrl, authClient, noteSocialSignIn, runAuthAction } from "@/lib/auth-client";
+import { useGuestSignIn } from "@/lib/guest";
 import { readLastSignIn, rememberLastSignIn, type SignInMethod } from "@/lib/last-sign-in";
 import { cn } from "@/lib/utils";
 import { FormError } from "./form-field";
@@ -48,6 +50,8 @@ const PROVIDERS: Record<Provider, { name: string; icon: () => ReactNode }> = {
  * (account linking on the server). Failures in the OAuth round trip come back to /login?error=….
  */
 async function signInWith(provider: Provider) {
+  // So a return to the dashboard still signed out can say the cookie was refused.
+  noteSocialSignIn();
   const message = await runAuthAction(() =>
     authClient.signIn.social({
       provider,
@@ -57,6 +61,30 @@ async function signInWith(provider: Provider) {
   );
   if (!message) rememberLastSignIn(provider);
   return message;
+}
+
+/** A full-width button in the sign-in pages' outline style. */
+function SignInButton({ className, ...props }: ComponentProps<typeof Button>) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      className={cn(
+        "h-11 w-full gap-2.5 rounded-none border-input bg-card text-sm font-semibold text-foreground hover:border-foreground hover:bg-card active:bg-hover",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+/** The tag on the button of the sign-in method this browser used last. */
+function LastUsedTag() {
+  return (
+    <span className="pointer-events-none absolute -top-[11px] right-1 flex h-[22px] items-center bg-neon px-2.5 font-mono text-[10px] font-bold tracking-[0.08em] text-slate">
+      LAST USED
+    </span>
+  );
 }
 
 /**
@@ -87,28 +115,56 @@ export function SocialSignIn({ layout }: { layout: "stacked" | "split" }) {
           const { name, icon: Icon } = PROVIDERS[provider];
           return (
             <div key={provider} className="relative">
-              <Button
-                type="button"
-                variant="outline"
+              <SignInButton
                 disabled={pending !== null}
                 aria-busy={pending === provider}
                 onClick={() => void onClick(provider)}
-                className="h-11 w-full gap-2.5 rounded-none border-input bg-card text-sm font-semibold text-foreground hover:border-foreground hover:bg-card active:bg-hover"
               >
                 <Icon />
                 {layout === "stacked" ? `Continue with ${name}` : name}
-              </Button>
-              {lastUsed === provider && (
-                <span className="pointer-events-none absolute -top-[11px] right-1 flex h-[22px] items-center bg-neon px-2.5 font-mono text-[10px] font-bold tracking-[0.08em] text-slate">
-                  LAST USED
-                </span>
-              )}
+              </SignInButton>
+              {lastUsed === provider && <LastUsedTag />}
             </div>
           );
         })}
       </div>
       <FormError message={error} className="mt-3" />
     </>
+  );
+}
+
+/**
+ * "Continue as guest": one click into the shared guest account (lib/guest.ts), and a line on
+ * what sharing it means. Shows nothing when this build has no guest account. `lastUsed` adds
+ * the "Last used" tag when the guest account was this browser's last sign-in (on login).
+ */
+export function GuestSignIn({ lastUsed = false }: { lastUsed?: boolean }) {
+  const guest = useGuestSignIn();
+  const [tagged] = useState(() => lastUsed && readLastSignIn() === "guest");
+  if (!guest.available) return null;
+
+  return (
+    <div className="mt-3">
+      <div className="relative">
+        <SignInButton
+          disabled={guest.pending}
+          aria-busy={guest.pending}
+          aria-describedby="guest-sign-in-note"
+          onClick={() => void guest.start()}
+        >
+          <UserRound aria-hidden="true" />
+          {guest.pending ? "Signing in…" : "Continue as guest"}
+        </SignInButton>
+        {tagged && <LastUsedTag />}
+      </div>
+      <p
+        id="guest-sign-in-note"
+        className="mt-2 text-sm leading-normal text-pretty text-muted-foreground"
+      >
+        Guests share one account: other guests can see what you add, and the boards reset every day.
+      </p>
+      <FormError message={guest.error} className="mt-3" />
+    </div>
   );
 }
 

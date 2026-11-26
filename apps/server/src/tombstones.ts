@@ -1,6 +1,7 @@
 import type { Prisma } from "./db/generated/client.js";
 import { prisma } from "./db/client.js";
 import { expireDemoAccess } from "./demo.js";
+import { restoreDemoBoardsIfDue } from "./demo-boards.js";
 import { TOMBSTONE_KEEP_MS } from "./routes/elements.js";
 
 // Hourly housekeeping: rows nothing needs any more are deleted for good.
@@ -16,7 +17,8 @@ import { TOMBSTONE_KEEP_MS } from "./routes/elements.js";
 // Auth revokes one when it's rotated, and a later replay of it revokes the whole token family
 // (theft detection), which needs the row. An expired one is refused before that check.
 //
-// AI editors connected to the public demo account are signed out after a day (demo.ts).
+// AI editors connected to the public demo account are signed out after a day (demo.ts), and its
+// boards go back to fresh copies once a day (demo-boards.ts).
 
 /** How often the purge runs. */
 const PURGE_EVERY_MS = 60 * 60_000;
@@ -117,6 +119,12 @@ async function runPurge() {
       return refresh + access;
     });
     await attempt("demo account editor sign-ins older than a day", expireDemoAccess);
+    try {
+      const restored = await restoreDemoBoardsIfDue();
+      if (restored > 0) console.log(`[Prism] Restored ${restored} demo boards.`);
+    } catch (error) {
+      console.warn("[Prism] Couldn't restore the demo boards:", error);
+    }
   } finally {
     running = false;
   }

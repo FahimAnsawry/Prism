@@ -11,7 +11,7 @@ import { rememberLastSignIn } from "@/lib/last-sign-in";
 import { AuthHeading } from "./auth-heading";
 import { FormError, FormField, PasswordToggle } from "./form-field";
 import { PasswordMeter } from "./password-strength";
-import { OrDivider, SocialSignIn } from "./social-sign-in";
+import { GuestSignIn, OrDivider, SocialSignIn } from "./social-sign-in";
 import { VerifyEmailNotice } from "./verify-email-notice";
 
 export function SignupForm() {
@@ -67,6 +67,7 @@ export function SignupForm() {
 
       <div className="mt-7">
         <SocialSignIn layout="split" />
+        <GuestSignIn />
       </div>
       <OrDivider className="mt-5" />
 

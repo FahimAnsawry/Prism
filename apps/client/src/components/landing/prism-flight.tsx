@@ -34,8 +34,8 @@ const EDGE = 12;
 /** The long flights run along this line, above the header's links and the hero's text. */
 const TOP_LANE = EDGE;
 
-const HOP_MS = 336;
-const SINK_MS = 128;
+const HOP_MS = 160;
+const SINK_MS = 64;
 const WINGS_FOLD_MS = 160;
 /** A long flight leaves this many ghost copies of the dot behind it, each this much later. */
 const TRAIL_OPACITY = [0.3, 0.15, 0.07];
@@ -305,13 +305,13 @@ async function move(
 }
 
 /**
- * A long flight between the logo and the hero, unhurried so the eye can follow it: its length
- * sets its time (1.7s to 2s on a desktop window, just under 1s at least), so the whole intro
- * ends about 5s after the page shows.
+ * A long flight between the logo and the hero, quick but still easy to follow: its length sets
+ * its time (about 0.9s on a desktop window, half a second at least), so the whole intro ends
+ * about 2s after the page shows.
  */
 function long(route: Route, signal: AbortSignal, ghosts: HTMLElement[], rig: Rig): MoveOptions {
   return {
-    duration: clamp(800 + route.total * 0.8, 960, 2000),
+    duration: clamp(400 + route.total * 0.4, 500, 900),
     wings: true,
     route,
     ghosts,

@@ -61,10 +61,7 @@ tokensRouter.get("/tokens", async (_req, res) => {
 tokensRouter.post("/tokens", async (req, res) => {
   const userId = res.locals.userId;
   // The demo account is shared by every visitor: a token would outlive their visit.
-  await refuseDemoUser(
-    userId,
-    "The demo account can't create access tokens. Sign up for your own.",
-  );
+  await refuseDemoUser(userId, "Guests can't create access tokens. Sign up for your own account.");
   const { name, expiresInDays } = parseBody(createApiTokenSchema, req.body);
   const count = await prisma.apiToken.count({ where: { userId } });
   if (count >= API_TOKENS_MAX) {
