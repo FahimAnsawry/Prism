@@ -97,26 +97,27 @@ const NOTE_TEXT = "Let teammates\njoin a board\nwith a role.";
 
 /**
  * One run of the hero's entrance, in ms from its start: the note types out, the connector draws
- * down, the prism pops in, then the four rays draw together and their cards slide in as they
- * land. Each step starts from the one before, so changing one number shifts everything after
- * it. The pieces animate with `enter` below. It plays when the hero first shows, and again each
- * time it comes back after leaving the window completely (see useHeroEntrance); below xl only
- * the note types and the view cards reveal on scroll instead.
+ * down, the prism pops in, then one view at a time its ray draws and its card slides in, and only
+ * then does the next ray start. Each step starts from the one before, so changing one number
+ * shifts everything after it. The pieces animate with `enter` below. It plays when
+ * the hero first shows, and again each time it comes back after leaving the window completely
+ * (see useHeroEntrance); below xl only the note types and the view
+ * cards reveal on scroll instead.
  *
  * With the prism flight the entrance starts at takeoff (the note types while the dot flies), the
  * connector is timed to arrive as the dot lands (`landMs`), and the rays count from the moment
- * the prism's last facet is placed, so the whole intro ends about 2s after the page shows.
+ * the prism's last facet is placed, so the whole intro ends about 5s after the page shows.
  * Without it the rays follow the prism, 0.2s later.
  */
 function makeTimeline(landMs: number, byFlight: boolean) {
   const typeStart = 250;
-  const typeSpeed = 18; // per character
+  const typeSpeed = 26; // per character
   const bylineIn = typeStart + NOTE_TEXT.length * typeSpeed + 100;
   const connectorDraw = 300;
   const connectorIn = Math.max(bylineIn + 60, landMs - connectorDraw);
   const prismIn = connectorIn + connectorDraw;
   const raysIn = byFlight ? 0 : prismIn + 200;
-  const rayStart = (_i: number) => raysIn;
+  const rayStart = (i: number) => raysIn + i * (RAY_DRAW + CARD_SLIDE);
   /** When ray `i` lands: its end dot and its card start here. */
   const rayEnd = (i: number) => rayStart(i) + RAY_DRAW;
   return { typeStart, typeSpeed, bylineIn, connectorIn, connectorDraw, prismIn, rayStart, rayEnd };
