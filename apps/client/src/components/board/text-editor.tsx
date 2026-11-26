@@ -25,7 +25,7 @@ import {
 const INDENT = "    ";
 
 /**
- * Editing text in place (tools.md §1, tool 3): an HTML <textarea> laid over the element, scaled and
+ * Editing text in place (docs/spec.md §1, tool 3): an HTML <textarea> laid over the element, scaled and
  * turned with it. Each keystroke updates the element live (without history); closing the editor
  * makes the whole edit one undo step.
  */

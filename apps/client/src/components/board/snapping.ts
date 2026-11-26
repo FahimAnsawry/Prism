@@ -1,4 +1,4 @@
-// Alignment guides and snapping (tools.md §1 Select, Resize): while a card, section or frame is
+// Alignment guides and snapping (docs/spec.md §1 Select, Resize): while a card, section or frame is
 // dragged or resized, its left / center / right edges snap to those of nearby elements on X and
 // its top / middle / bottom edges on Y, and gaps that match between three or more elements snap
 // to equal spacing. Everything here is pure: gestures ask for a snap and draw the guides it

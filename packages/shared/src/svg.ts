@@ -1,4 +1,4 @@
-// The SVG sanitizing rules (tools.md §1, tool 17). The browser applies them with DOMParser before
+// The SVG sanitizing rules (docs/spec.md §1, tool 17). The browser applies them with DOMParser before
 // uploading and the server applies them again before storing, so a file that skips the client
 // still can't carry script. On top of that the file is shown through <image href> and served with
 // `script-src 'none'`, where nothing inside it can run anyway.

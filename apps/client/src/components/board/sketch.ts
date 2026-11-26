@@ -1,4 +1,4 @@
-// The hand-drawn look (tools.md §2, "Sketch renderer"), in place of roughjs: each edge becomes a
+// The hand-drawn look (docs/spec.md §2, "Sketch renderer"), in place of roughjs: each edge becomes a
 // slightly bowed curve with jittered ends, drawn twice. The random numbers are seeded with the
 // element id, so the wobble stays the same on every render.
 
@@ -89,7 +89,7 @@ export function sketchEllipse(
 }
 
 /**
- * A smooth path through `points` (tools.md §1, tool 12): quadratic curves whose control points are
+ * A smooth path through `points` (docs/spec.md §1, tool 12): quadratic curves whose control points are
  * the input points and whose ends are the midpoints between them.
  */
 export function smoothPath(points: Point[]) {

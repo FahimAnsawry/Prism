@@ -1,4 +1,4 @@
-// create_screen (tools.md §6): an AI editor's layout tree is laid out here when a board tab is
+// create_screen (docs/spec.md §6): an AI editor's layout tree is laid out here when a board tab is
 // open, so text is measured and wrapped exactly as the board will draw it.
 
 import {

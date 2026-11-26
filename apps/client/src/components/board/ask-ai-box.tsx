@@ -26,7 +26,7 @@ import { cn } from "@/lib/utils";
 const DONE_VISIBLE_MS = 12_000;
 
 /**
- * "Ask AI" (tools.md §5): a prompt for the current selection. The request waits on the server
+ * "Ask AI" (docs/spec.md §5): a prompt for the current selection. The request waits on the server
  * until an AI editor connected through the MCP bridge picks it up and reports back; each
  * request's status shows above the box.
  */

@@ -65,4 +65,4 @@ Prism is open source and self-hostable, and the drawing engine is written from s
 
 ## Accessibility & Inclusion
 
-Target WCAG 2.2 AA for all page UI (marketing, auth, menus, panels, dialogs): contrast, keyboard access, visible focus, labels and reduced motion. The drawing canvas gets best-effort keyboard support (the tool shortcuts and arrow-key moves in `tools.md`) and accessible names for its controls.
+Target WCAG 2.2 AA for all page UI (marketing, auth, menus, panels, dialogs): contrast, keyboard access, visible focus, labels and reduced motion. The drawing canvas gets best-effort keyboard support (the tool shortcuts and arrow-key moves in `docs/spec.md`) and accessible names for its controls.

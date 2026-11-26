@@ -1,4 +1,4 @@
-// Board math (tools.md §2): bounds, hit-testing in each element's rotated local space, arrow
+// Board math (docs/spec.md §2): bounds, hit-testing in each element's rotated local space, arrow
 // bindings and the resize / rotate transforms behind the selection handles.
 
 import {

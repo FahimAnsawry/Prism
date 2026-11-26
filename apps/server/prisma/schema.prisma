@@ -268,7 +268,7 @@ model ShareInvite {
   @@map("share_invite")
 }
 
-// One drawn item (tools.md §7). Shared fields are columns; type-specific
+// One drawn item (docs/spec.md §7). Shared fields are columns; type-specific
 // data (text, points, bindings, chart data, S3 key, ...) lives in props.
 model Element {
   boardId     String

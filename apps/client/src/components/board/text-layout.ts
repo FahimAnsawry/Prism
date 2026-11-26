@@ -1,4 +1,4 @@
-// Text measuring and wrapping for text, sticky notes and lists (tools.md §1, tools 3–6). Widths
+// Text measuring and wrapping for text, sticky notes and lists (docs/spec.md §1, tools 3–6). Widths
 // come from a hidden <canvas> measureText(), so the SVG <tspan> lines match what the browser draws.
 
 import {

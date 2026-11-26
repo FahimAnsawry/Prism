@@ -839,7 +839,7 @@ function TextLines({
   );
 }
 
-// ── ER diagrams (tools.md §1, tool 20) ──
+// ── ER diagrams (docs/spec.md §1, tool 20) ──
 
 /** Half the width of a crow's foot and of a cardinality bar, and how far the foot reaches. */
 const MARK_HALF = 9;
@@ -1152,7 +1152,7 @@ function Table({ el, ink, outline }: { el: BoardElement; ink: string; outline: b
   );
 }
 
-// ── Charts (tools.md §1, tool 16): scaled by hand into the element's box ──
+// ── Charts (docs/spec.md §1, tool 16): scaled by hand into the element's box ──
 
 const CHART_PAD = 14;
 const LABEL_SPACE = 20;

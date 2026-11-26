@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { BoardElement, FontFamily } from "./elements.js";
 import type { LayoutElement, TextMeasurer } from "./layout.js";
 
-// Mind maps (tools.md §1, tool 19): "mindnode" elements point at their parent with `parentId`;
+// Mind maps (docs/spec.md §1, tool 19): "mindnode" elements point at their parent with `parentId`;
 // branches aren't stored, they're drawn from each node to its parent. This holds what the board
 // and the server share: node sizing, the look of each level, tree walks and the tidy layout.
 

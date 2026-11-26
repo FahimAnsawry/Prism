@@ -5,5 +5,5 @@ apps/server/src/db/generated/
 apps/server/prisma/migrations/
 apps/client/src/routeTree.gen.ts
 # Planning docs (kept as written)
-tools.md
+docs/spec.md
 Act as a senior*.md

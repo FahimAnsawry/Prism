@@ -14,7 +14,7 @@ import {
 import { layoutErDiagram } from "./er-layout.js";
 import type { LayoutElement, TextMeasurer } from "./layout.js";
 
-// ER diagrams (tools.md §1, tool 20): "table" elements hold a database table's name and columns;
+// ER diagrams (docs/spec.md §1, tool 20): "table" elements hold a database table's name and columns;
 // a relation is an arrow bound to two tables, each end at a column's row, with crow's-foot heads.
 // This holds what the board and the server share: table sizing, where a relation meets a table,
 // elbow routing, reading a diagram back as a schema, and building one for create_er_diagram.

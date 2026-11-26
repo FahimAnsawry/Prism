@@ -1,4 +1,4 @@
-// Align and distribute (properties panel, tools.md §3): lines up the selected elements on one
+// Align and distribute (properties panel, docs/spec.md §3): lines up the selected elements on one
 // edge or center, or spreads them out with equal gaps. Both return the position changes as
 // patches, so the editor applies them as one undo step.
 

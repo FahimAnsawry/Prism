@@ -1,4 +1,4 @@
-// The one Socket.IO connection to the server (tools.md §2, Sync). Board tabs join their board's
+// The one Socket.IO connection to the server (docs/spec.md §2, Sync). Board tabs join their board's
 // room to receive element ops saved by other tabs and by AI editors.
 
 import type { ClientToServerEvents, ServerToClientEvents } from "@prism/shared";

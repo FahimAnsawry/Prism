@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import { type BoardElement, displayColor } from "./board-model";
 import { Row } from "./properties-panel";
 
-// A table's details card (tools.md §1, tool 20): shown on the right while a table is hovered.
+// A table's details card (docs/spec.md §1, tool 20): shown on the right while a table is hovered.
 
 /** One relation of a table, as its details card lists it. */
 interface TableLink {

@@ -1,4 +1,4 @@
-// Images and SVGs on the board (tools.md §1, tools 15 and 17): sanitize, upload, size.
+// Images and SVGs on the board (docs/spec.md §1, tools 15 and 17): sanitize, upload, size.
 
 import {
   IMAGE_TYPES,

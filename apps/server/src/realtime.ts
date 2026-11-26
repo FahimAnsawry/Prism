@@ -33,7 +33,7 @@ import { prisma } from "./db/client.js";
 import { HttpError } from "./errors.js";
 import { accessibleBoardWhere, boardForShareToken } from "./routes/board-access.js";
 
-// Real-time sync (tools.md §2): browsers join one room per board and receive the element ops
+// Real-time sync (docs/spec.md §2): browsers join one room per board and receive the element ops
 // that other tabs and AI editors save. Saves still go through the REST route, which broadcasts
 // what it applied; the socket only carries updates out, plus each tab's selection in.
 // Public link viewers connect without an account: they join through the link's token and only

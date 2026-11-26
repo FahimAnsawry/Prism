@@ -1,4 +1,4 @@
-// The auto layout behind create_er_diagram (tools.md §1, tool 20): tables in columns by foreign
+// The auto layout behind create_er_diagram (docs/spec.md §1, tool 20): tables in columns by foreign
 // key (referenced tables to the left of the tables that point at them), a column much taller than
 // the rest split into side-by-side sub-columns, each table moved up or down toward the rows it
 // connects to so most relations run straight, and every relation routed through the gaps: its own

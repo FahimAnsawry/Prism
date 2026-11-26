@@ -1,4 +1,4 @@
-// The board's Export menu (tools.md §1 "Export"): the whole board or the selection as a PNG, a
+// The board's Export menu (docs/spec.md §1 "Export"): the whole board or the selection as a PNG, a
 // JPG or a PDF. Pictures come from export_image's renderer (export-image.tsx), so a download
 // looks just like what an AI editor sees. A PDF has one page per frame.
 

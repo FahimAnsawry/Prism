@@ -51,7 +51,7 @@ export interface Tool {
   icon: LucideIcon;
 }
 
-/** The left toolbar, in the order and groups of the Miro frame "09 Board · Empty" (tools.md §1). */
+/** The left toolbar, in the order and groups of the Miro frame "09 Board · Empty" (docs/spec.md §1). */
 export const TOOL_GROUPS: Tool[][] = [
   [
     { id: "select", label: "Select", shortcut: "V", icon: MousePointer2 },

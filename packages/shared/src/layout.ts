@@ -23,7 +23,7 @@ import {
   themeRefSchema,
 } from "./elements.js";
 
-// create_screen (tools.md §6): an AI editor describes a screen as a layout tree and this lays it
+// create_screen (docs/spec.md §6): an AI editor describes a screen as a layout tree and this lays it
 // out, flexbox-style, into plain board elements with x/y. Text is measured by a TextMeasurer: an
 // open board tab's canvas measures it exactly; without one the server estimates.
 

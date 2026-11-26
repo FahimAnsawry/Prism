@@ -120,7 +120,7 @@ const SHADOW_PRESETS: Record<ShadowOption, Shadow | null> = {
   large: "lg",
 };
 
-/** Which element types each property applies to (tools.md §3). Unlisted ones apply to all. */
+/** Which element types each property applies to (docs/spec.md §3). Unlisted ones apply to all. */
 const APPLIES_TO: Partial<Record<keyof BoardElement, ElementType[]>> = {
   // On text and lists the stroke is the text color; on icons, the icon's color.
   // On mind map nodes it's the branch color, and the fill is the node's background.
@@ -1120,7 +1120,7 @@ function ColorChoices({
 const CHART_KINDS: ChartKind[] = ["bar", "line", "pie", "donut"];
 const MAX_ROWS = 50;
 
-/** The chart's data as a plain editable table (tools.md §1, tool 16). */
+/** The chart's data as a plain editable table (docs/spec.md §1, tool 16). */
 function ChartEditor({
   chart,
   onChange,
@@ -1349,7 +1349,7 @@ function NameInput({
   );
 }
 
-/** A table's name and columns as plain inputs (tools.md §1, tool 20). */
+/** A table's name and columns as plain inputs (docs/spec.md §1, tool 20). */
 function TableEditor({
   table,
   keysOnly,

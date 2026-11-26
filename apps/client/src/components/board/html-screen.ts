@@ -1,4 +1,4 @@
-// create_screen with html (tools.md §6): an AI editor's HTML + Tailwind is rendered here, in a
+// create_screen with html (docs/spec.md §6): an AI editor's HTML + Tailwind is rendered here, in a
 // hidden sandboxed iframe styled with the project theme, and read back as board elements where
 // the browser put them: painted boxes as rects, text as text, Lucide icons, photos, avatars and
 // inline SVGs. Project components (<x-use>) are drawn by the board's own layout engine, at the

@@ -1,4 +1,4 @@
-// The properties panel's font chooser (tools.md §3): the self-hosted fonts grouped by kind, the
+// The properties panel's font chooser (docs/spec.md §3): the self-hosted fonts grouped by kind, the
 // Google fonts this board added, and a field to add another Google font by name.
 
 import { type FontFamily, googleFontNameSchema } from "@prism/shared";

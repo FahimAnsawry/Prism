@@ -1,4 +1,4 @@
-// The custom color picker behind the properties panel's "+" (tools.md §3): a saturation /
+// The custom color picker behind the properties panel's "+" (docs/spec.md §3): a saturation /
 // brightness square, a hue strip and an editable hex value, all plain DOM. No picker library.
 
 import {

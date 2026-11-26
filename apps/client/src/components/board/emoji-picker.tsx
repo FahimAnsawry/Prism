@@ -3,7 +3,7 @@ import { useState } from "react";
 import { EASE_STANDARD } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
-// A hard-coded emoji grid with category tabs (tools.md §1, tool 14), in place of emoji-picker-react.
+// A hard-coded emoji grid with category tabs (docs/spec.md §1, tool 14), in place of emoji-picker-react.
 // Each category is one string, split into emoji by grapheme.
 
 const CATEGORIES: { name: string; icon: string; emoji: string }[] = [

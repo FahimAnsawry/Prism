@@ -1,4 +1,4 @@
-// compare_reference (tools.md §1): measures a screen against a reference image so an AI editor
+// compare_reference (docs/spec.md §1): measures a screen against a reference image so an AI editor
 // can see how far its design is from the reference. The open board tab renders the frame (the
 // same drawing as export_image), loads the reference, samples both onto small grids and compares
 // layout lightness, colors, whitespace and shape. Only numbers and sentences go back, no image.

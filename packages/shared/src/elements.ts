@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-// Board elements (tools.md §7) and the save API. The client keeps elements flat; the server
+// Board elements (docs/spec.md §7) and the save API. The client keeps elements flat; the server
 // stores the shared fields as columns and the type-specific ones in a `props` JSON column.
 
 export const ELEMENT_TYPES = [
@@ -353,7 +353,10 @@ export const elementChangesSchema = z
   .omit({ type: true })
   .partial();
 
-/** One sync operation (tools.md §2: `element:create/update/delete` carrying `{id, version, changes}`). */
+/**
+ * One sync operation (docs/spec.md §2, Sync): a create, update or delete carrying the element's
+ * next version. A save sends a batch of them; other tabs get the applied ones as `element:ops`.
+ */
 export const elementOpSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("create"), element: boardElementSchema }),
   z.object({

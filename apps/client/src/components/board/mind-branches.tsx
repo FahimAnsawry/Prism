@@ -1,7 +1,7 @@
 import { type BoardElement, mindChildren, mindDescendants } from "@prism/shared";
 import { displayColor } from "./board-model";
 
-// Mind map branches (tools.md §1, tool 19) aren't stored: each node draws a curve to its parent,
+// Mind map branches (docs/spec.md §1, tool 19) aren't stored: each node draws a curve to its parent,
 // so they follow every move, and the collapse toggles sit at the end of a node's branch.
 
 const center = (el: BoardElement) => ({ x: el.x + el.width / 2, y: el.y + el.height / 2 });

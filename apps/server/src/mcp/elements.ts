@@ -1,5 +1,5 @@
 // Element building and reading for AI editors: friendly input schemas with defaults, and a
-// compact view of the board (tools.md §7 is the full data model).
+// compact view of the board (docs/spec.md §7 is the full data model).
 
 import { randomUUID } from "node:crypto";
 import {

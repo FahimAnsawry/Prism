@@ -1,4 +1,4 @@
-// export_image (tools.md §6): an AI editor asks an open board tab to draw part of the board as a
+// export_image (docs/spec.md §6): an AI editor asks an open board tab to draw part of the board as a
 // PNG, so it can see its own work. The tab renders the server's elements with the canvas's own
 // ElementShape into a hidden SVG, makes that SVG standalone (computed colors inlined, images and
 // fonts embedded as data URLs), then rasterizes it on a <canvas>.

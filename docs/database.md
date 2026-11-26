@@ -6,7 +6,7 @@ It adds three tables to the existing Better Auth tables (`user`, `account`, `ses
 
 - **project**: a folder of boards (dashboard card: name, description, board count, "edited 2h ago", first three board tiles).
 - **board**: one whiteboard. It can sit inside a project or stand alone, since the dashboard lists both.
-- **element**: one row per thing drawn on a board (tools.md §7).
+- **element**: one row per thing drawn on a board (docs/spec.md §7).
 
 ---
 
@@ -29,24 +29,24 @@ Derived, not stored: **board count** = `_count.boards` (filtered to `archivedAt:
 
 ### `board`
 
-| Field          | Type     | Required | Default            | Notes                                                                                                                                                           |
-| -------------- | -------- | -------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`           | String   | yes      | `uuid()`           | Primary key; also the room id for Socket.IO and the `/board/$id` URL                                                                                            |
-| `ownerId`      | String   | yes      |                    | FK → `user.id`. Kept even for boards in a project so "my boards" is one query; must equal `project.ownerId` when `projectId` is set (checked in app code)       |
-| `projectId`    | String   | no       |                    | FK → `project.id`. `null` = standalone board                                                                                                                    |
-| `name`         | String   | yes      | `"Untitled board"` | Renamed from the top bar (tools.md §5)                                                                                                                          |
-| `description`  | String   | no       |                    | Card subtitle                                                                                                                                                   |
-| `thumbnailKey` | String   | no       |                    | S3 object key of a small PNG preview, rendered by the client with the PNG export (tools.md §2) and uploaded after edits settle. Same pattern as `user.imageKey` |
-| `editedAt`     | DateTime | yes      | `now()`            | Last content change (rename or any element change). Bumped at most about once a minute per board, together with the parent `project.editedAt`                   |
-| `archivedAt`   | DateTime | no       |                    | Soft delete / trash                                                                                                                                             |
-| `createdAt`    | DateTime | yes      | `now()`            |                                                                                                                                                                 |
-| `updatedAt`    | DateTime | yes      | `@updatedAt`       |                                                                                                                                                                 |
+| Field          | Type     | Required | Default            | Notes                                                                                                                                                               |
+| -------------- | -------- | -------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`           | String   | yes      | `uuid()`           | Primary key; also the room id for Socket.IO and the `/board/$id` URL                                                                                                |
+| `ownerId`      | String   | yes      |                    | FK → `user.id`. Kept even for boards in a project so "my boards" is one query; must equal `project.ownerId` when `projectId` is set (checked in app code)           |
+| `projectId`    | String   | no       |                    | FK → `project.id`. `null` = standalone board                                                                                                                        |
+| `name`         | String   | yes      | `"Untitled board"` | Renamed from the top bar (docs/spec.md §5)                                                                                                                          |
+| `description`  | String   | no       |                    | Card subtitle                                                                                                                                                       |
+| `thumbnailKey` | String   | no       |                    | S3 object key of a small PNG preview, rendered by the client with the PNG export (docs/spec.md §2) and uploaded after edits settle. Same pattern as `user.imageKey` |
+| `editedAt`     | DateTime | yes      | `now()`            | Last content change (rename or any element change). Bumped at most about once a minute per board, together with the parent `project.editedAt`                       |
+| `archivedAt`   | DateTime | no       |                    | Soft delete / trash                                                                                                                                                 |
+| `createdAt`    | DateTime | yes      | `now()`            |                                                                                                                                                                     |
+| `updatedAt`    | DateTime | yes      | `@updatedAt`       |                                                                                                                                                                     |
 
 Stored: **item count** = `elementCount`, the board's live (not deleted) elements. `applyOps` keeps it in the same transaction as the element writes: +1 for a new or revived element, −1 for a delete.
 
 ### `element`
 
-Mirrors `BaseElement` in tools.md §7. Fields shared by every element type are real columns; type-specific data goes in `props`.
+Mirrors `BaseElement` in docs/spec.md §7. Fields shared by every element type are real columns; type-specific data goes in `props`.
 
 | Field         | Type               | Required | Default      | Notes                                                                                                                          |
 | ------------- | ------------------ | -------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -75,7 +75,7 @@ Mirrors `BaseElement` in tools.md §7. Fields shared by every element type are r
 | `createdAt`   | DateTime           | yes      | `now()`      |                                                                                                                                |
 | `updatedAt`   | DateTime           | yes      | `@updatedAt` |                                                                                                                                |
 
-What goes in `props`, per type (from tools.md §1 and §3):
+What goes in `props`, per type (from docs/spec.md §1 and §3):
 
 | Type             | `props`                                                              |
 | ---------------- | -------------------------------------------------------------------- |
@@ -206,7 +206,7 @@ model Board {
   @@map("board")
 }
 
-// One drawn item (tools.md §7). Shared fields are columns; type-specific
+// One drawn item (docs/spec.md §7). Shared fields are columns; type-specific
 // data (text, points, bindings, chart data, S3 key, ...) lives in props.
 model Element {
   boardId     String

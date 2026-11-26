@@ -1,4 +1,4 @@
-// Copy, paste and duplicate (tools.md §2 "Clipboard", §4). Elements travel as JSON text on the
+// Copy, paste and duplicate (docs/spec.md §2 "Clipboard", §4). Elements travel as JSON text on the
 // system clipboard, so they paste into another board or another tab too.
 
 import { type BoardElement, boardElementSchema } from "@prism/shared";

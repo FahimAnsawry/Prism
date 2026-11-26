@@ -1,4 +1,4 @@
-// A minimal PDF writer for the Export menu's PDF (tools.md §8: no libraries). Each page shows one
+// A minimal PDF writer for the Export menu's PDF (docs/spec.md §8: no libraries). Each page shows one
 // JPEG edge to edge, so the file is a header, a few dictionaries per page, the JPEG bytes as they
 // are (DCTDecode) and the cross-reference table that points at each object.
 
