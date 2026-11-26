@@ -21,6 +21,10 @@ pnpm-debug.log*
 coverage/
 .vite/
 .tanstack/
+# Playwright (pnpm test:e2e)
+test-results/
+playwright-report/
+blob-report/
 
 # Temporary and local credential files
 Screenshot *.png
@@ -34,6 +38,14 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# AI coding tools: local skills and settings, kept out of the repo
+.agents/
+apps/server/.agents/
+apps/server/.claude/
+apps/server/.windsurf/
+apps/client/.impeccable/
+.claude/settings.json
 
 
 # Local scratch scripts (OCR experiments)
